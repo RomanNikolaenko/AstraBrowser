@@ -597,6 +597,26 @@ describe('Browser with sites', () => {
     expect(element.querySelector('.crash')).toBeNull();
   });
 
+  it('should close the tab of a site that closed itself and keep the others working', async () => {
+    await typeInOmnibox('example.com');
+    await load(1, 'https://example.com/');
+    // Вікно входу, відкрите сайтом, — на новій вкладці; закінчивши, воно викликає window.close().
+    pages.emit('page://new-tab', { label: label(1), url: 'https://login.example.org/', userInitiated: true });
+    await stable();
+    expect(titles()).toEqual(['example.com', 'login.example.org']);
+
+    // Як у Chrome — вкладка закривається, а не лишається мертвою; знову видно ту, з якої її відкрили.
+    pages.emit('page://close-requested', { label: label(2) });
+    await stable();
+    expect(titles()).toEqual(['example.com']);
+    expect(pages.called('close')).toContainEqual([label(2)]);
+    expect(element.querySelector('.tab--active .tab__title')?.textContent?.trim()).toBe('example.com');
+    // Запізніла звістка від уже закритої сторінки нічого не ламає.
+    pages.emit('page://close-requested', { label: label(2) });
+    await stable();
+    expect(titles()).toEqual(['example.com']);
+  });
+
   it('should ask for a site permission under the address bar and answer it', async () => {
     await typeInOmnibox('meet.example.com');
     const prompt = () => element.querySelector('.permission-prompt');

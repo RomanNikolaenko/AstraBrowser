@@ -265,11 +265,9 @@ pub fn download_resolve(
     }
     None => (None, false),
   };
-  // WebView2 файл за явно заданим шляхом і так перезаписує, а WebKit — лише з дозволом.
+  // Наявний файл не перезаписує ні WebView2 (дає новому назву «назва (1)»), ні WebKit без дозволу — кожен по-своєму.
   #[cfg(windows)]
-  let _ = replace;
-  #[cfg(windows)]
-  return app.run_on_main_thread(move || webview2::resolve_download(id, path)).map_err(|error| error.to_string());
+  return app.run_on_main_thread(move || webview2::resolve_download(id, path, replace)).map_err(|error| error.to_string());
   #[cfg(target_os = "linux")]
   return app
     .run_on_main_thread(move || crate::gtk_downloads::resolve_download(id, path, replace))

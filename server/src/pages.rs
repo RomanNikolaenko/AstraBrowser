@@ -152,6 +152,12 @@ struct CrashedEvent {
   failure: crate::page_types::Failure,
 }
 
+/// Сайт закрив сам себе (window.close()): його webview уже знищено, вкладку закриває інтерфейс.
+#[derive(Clone, Serialize, specta::Type)]
+struct CloseRequestedEvent {
+  label: String,
+}
+
 /// Сайт просить дозвіл (камера, мікрофон…): інтерфейс питає й відповідає page_permission_answer.
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -591,6 +597,13 @@ pub async fn page_open(
       // Без адреси сторінки: журнал не має знати, що відкривали.
       log::warn!("Процес сторінки: {failure:?}");
       let _ = app.emit_to(&ui, "page://crashed", CrashedEvent { label: label.clone(), failure });
+    }
+  })
+  .map_err(|error| error.to_string())?;
+  events::watch_close_requested(&webview, {
+    let (app, ui, label) = (app.clone(), ui.clone(), label.clone());
+    move || {
+      let _ = app.emit_to(&ui, "page://close-requested", CloseRequestedEvent { label: label.clone() });
     }
   })
   .map_err(|error| error.to_string())?;

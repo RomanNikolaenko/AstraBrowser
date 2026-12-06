@@ -1259,6 +1259,12 @@ struct RunningDownload {
   keeping: Option<Keeping>,
   /// Файл, що лежав на місці завантаження ще до нього («Замінити»), — поки його не замінено, він не завантаження.
   replaced: Option<OnDisk>,
+  /// Інтерфейс уже показує завантаження завершеним (show_complete): файл увесь на диску, а WebView2 ще доробляє своє.
+  shown: bool,
+  /// Тека застосунку для другого імені файла (keep_download), щоб воно не з'являлося поряд із файлом.
+  keep_dir: Option<PathBuf>,
+  /// «Замінити»: наявний файл, відсунутий на час завантаження (move_aside).
+  aside: Option<PathBuf>,
 }
 
 /// Розмір і час зміни файла: чи це досі той самий файл.
@@ -1285,12 +1291,14 @@ fn written(path: &Path, replaced: Option<OnDisk>) -> i64 {
 struct Keeping {
   copy: PathBuf,
   since: Instant,
+  /// Друге ім'я — жорстке посилання (перше лишилося, доки його не видалить WebView2); false — файл перейменовано.
+  linked: bool,
 }
 
 thread_local! {
   /// Завантаження, що тривають, — щоб їх можна було скасувати. COM-об'єкти живуть лише в головному потоці.
   static DOWNLOADS: RefCell<HashMap<u64, RunningDownload>> = RefCell::new(HashMap::new());
-  /// Чи вже перевіряється раз на секунду, чи не скінчилися завантаження (check_downloads).
+  /// Чи вже перевіряється кілька разів на секунду, чи не скінчилися завантаження (check_downloads).
   static CHECKING_DOWNLOADS: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -1299,11 +1307,12 @@ static NEXT_DOWNLOAD: AtomicU64 = AtomicU64::new(1);
 /// Про перебіг завантаження — не частіше, ніж раз на стільки.
 const DOWNLOAD_PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 /// Як часто перевіряти, чи не скінчилися завантаження, про які WebView2 не повідомив.
-const DOWNLOAD_CHECK_INTERVAL: Duration = Duration::from_secs(1);
-/// Скільки перевірок поспіль WebView2 має мовчати про завантаження, щоб вірити розміру файла на диску.
-const DOWNLOAD_SILENT_CHECKS: u32 = 2;
-/// Скільки чекати, поки WebView2 видалить файл під першим ім'ям, перш ніж повернути файлу назву (restore_kept).
-const KEEP_TIMEOUT: Duration = Duration::from_secs(10);
+const DOWNLOAD_CHECK_INTERVAL: Duration = Duration::from_millis(250);
+/// Скільки перевірок поспіль (2 с) WebView2 має мовчати про завантаження, щоб вірити розміру файла на диску.
+const DOWNLOAD_SILENT_CHECKS: u32 = 8;
+/// Скільки найдовше чекати, поки WebView2 видалить файл під першим ім'ям (restore_kept). Видаляє він, лише коли
+/// скінчить перевіряти файл (антивірус, SmartScreen), — для нового великого інсталятора це десятки секунд.
+const KEEP_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Завантаження, що чекає, поки користувач вибере, куди зберегти файл («Питати, куди зберегти»).
 struct PendingDownload {
@@ -1411,7 +1420,7 @@ fn on_download_starting(
   }
   let free = crate::downloads::unused_path(&wanted);
   unsafe { args.SetResultFilePath(&HSTRING::from(free.as_os_str()))? };
-  begin_download(id, app, label, &operation, free.to_string_lossy().into_owned(), report)
+  begin_download(id, app, label, &operation, free.to_string_lossy().into_owned(), None, report)
 }
 
 /// Шлях, який файл мав би без перейменування. Коли такий файл уже є, Chromium сам дає вільну назву («звіт (1).pdf»), а
@@ -1449,16 +1458,28 @@ fn renamed_from(name: &str) -> Option<String> {
 
 /// Користувач вибрав, куди зберегти файл, чи передумав (None — завантаження скасовується).
 /// Лише в головному потоці (PENDING_DOWNLOADS).
-pub fn resolve_download(id: u64, path: Option<PathBuf>) {
+///
+/// «Замінити» (`replace`): наявний файл WebView2 не перезаписує — дає новому вільну назву «назва (1)», а каже про
+/// задану, і завантаження стежило б не за тим файлом. Тож наявний на час завантаження відсувається вбік («назва.old»):
+/// новий файл лягає точно під свою назву, а старий видаляється, щойно новий увесь на диску (show_complete), чи
+/// повертається на місце, якщо завантаження не вдалося (finish_download).
+pub fn resolve_download(id: u64, path: Option<PathBuf>, replace: bool) {
   let Some(pending) = PENDING_DOWNLOADS.with(|downloads| downloads.borrow_mut().remove(&id)) else {
     return;
   };
   let resolve = || -> windows_core::Result<()> {
-    match &path {
+    match path {
       Some(path) => {
+        let (path, aside) = match (replace && path.is_file()).then(|| move_aside(&path)) {
+          // Відсунути не вдалося (файл відкритий у програмі) — новий ляже поряд, під вільною назвою.
+          Some(None) => (crate::downloads::unused_path(&path), None),
+          Some(aside) => (path, aside),
+          None => (path, None),
+        };
         unsafe { pending.args.SetResultFilePath(&HSTRING::from(path.as_os_str()))? };
         let operation = unsafe { pending.args.DownloadOperation()? };
-        begin_download(id, &pending.app, &pending.label, &operation, path.to_string_lossy().into_owned(), &pending.report)
+        let path = path.to_string_lossy().into_owned();
+        begin_download(id, &pending.app, &pending.label, &operation, path, aside, &pending.report)
       }
       None => unsafe { pending.args.SetCancel(true) },
     }
@@ -1467,12 +1488,42 @@ pub fn resolve_download(id: u64, path: Option<PathBuf>) {
   let _ = unsafe { pending.deferral.Complete() };
 }
 
+/// Відсуває наявний файл, який замінить завантаження: «назва.old» поряд (вільна назва). None — не вдалося.
+fn move_aside(path: &Path) -> Option<PathBuf> {
+  let mut name = path.file_name()?.to_owned();
+  name.push(".old");
+  let aside = crate::downloads::unused_path(&path.with_file_name(name));
+  std::fs::rename(path, &aside).ok().map(|()| aside)
+}
+
+/// Відсунутий файл (move_aside) — назад на місце завантаження, що не вдалося. Поки там лежить недокачане, ім'я зайняте:
+/// скасоване WebView2 видаляє сам, але бува, що лише по перевірці файла (keep_download), — тож чекаємо, поки місце
+/// звільниться, а як ні (недокачане від обірваного зв'язку WebView2 лишає), прибираємо його самі. Окремим потоком:
+/// головному чекати нічого.
+fn put_back(aside: PathBuf, path: PathBuf) {
+  std::thread::spawn(move || {
+    let since = Instant::now();
+    while path.exists() && since.elapsed() < KEEP_TIMEOUT {
+      std::thread::sleep(DOWNLOAD_CHECK_INTERVAL);
+    }
+    if path.exists() {
+      let _ = std::fs::remove_file(&path);
+    }
+    if std::fs::rename(&aside, &path).is_err() {
+      // Місце так і не звільнилося — старий файл лягає поряд, під вільною назвою, але не пропадає.
+      let _ = std::fs::rename(&aside, crate::downloads::unused_path(&path));
+    }
+  });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn begin_download(
   id: u64,
   app: &AppHandle,
   label: &str,
   operation: &ICoreWebView2DownloadOperation,
   path: String,
+  aside: Option<PathBuf>,
   report: &Rc<dyn Fn(DownloadUpdate)>,
 ) -> windows_core::Result<()> {
   let running = RunningDownload {
@@ -1483,6 +1534,9 @@ fn begin_download(
     silent: (0, 0),
     keeping: None,
     replaced: snapshot(Path::new(&path)),
+    shown: false,
+    keep_dir: app.path().app_local_data_dir().ok().map(|dir| dir.join("downloads-keep")),
+    aside,
   };
   DOWNLOADS.with(|downloads| downloads.borrow_mut().insert(id, running));
   PAGE_DOWNLOADS.with(|downloads| *downloads.borrow_mut().entry(label.to_string()).or_default() += 1);
@@ -1495,8 +1549,9 @@ fn begin_download(
   unsafe {
     operation.add_BytesReceivedChanged(
       &BytesReceivedChangedEventHandler::create(Box::new(move |operation, _| {
-        // Про те, що вже скінчилося чи зберігається (keep_download), інтерфейсу більше нічого казати.
-        let watched = DOWNLOADS.with(|downloads| downloads.borrow().get(&id).is_some_and(|running| running.keeping.is_none()));
+        // Про те, що вже скінчилося, показане завершеним чи зберігається (keep_download), інтерфейсу більше нічого казати.
+        let watched = DOWNLOADS
+          .with(|downloads| downloads.borrow().get(&id).is_some_and(|running| running.keeping.is_none() && !running.shown));
         if let Some(operation) = operation.filter(|_| watched) {
           let update = download_update(id, &operation, &path)?;
           // Скасоване завантаження WebView2 ще встигає повідомити про байти — кінець каже settle_download, один раз.
@@ -1504,8 +1559,11 @@ fn begin_download(
             settle_download(id);
             return Ok(());
           }
-          // Останні байти — завжди: інакше перебіг міг би застигнути трохи раніше за 100 %.
+          // Останні байти — одразу «завантажено», якщо вони вже на диску (show_complete), а ні — хоч 100 %.
           let complete = update.total > 0 && update.received >= update.total;
+          if complete && show_complete(id) {
+            return Ok(());
+          }
           if complete || last.get().elapsed() >= DOWNLOAD_PROGRESS_INTERVAL {
             last.set(Instant::now());
             progress(update);
@@ -1548,19 +1606,69 @@ fn settle_download(id: u64) {
 }
 
 /// Прибирає завантаження зі списку тих, що тривають, і повідомляє, чим воно скінчилося. Лише в головному потоці.
+/// Уже показане завершеним (show_complete) — лише якщо скінчилося інакше: збоєм чи під іншою назвою.
 fn finish_download(update: DownloadUpdate) {
   let Some(running) = DOWNLOADS.with(|downloads| downloads.borrow_mut().remove(&update.id)) else {
     return;
   };
-  (running.report)(update);
+  // «Замінити»: старий файл, відсунутий на час завантаження, — геть, а як не вдалося — назад на місце. Обірване
+  // WebView2 ще може докачати саме (і дописало б у повернутий файл) — тож спершу скасовуємо його.
+  if let Some(aside) = running.aside.clone() {
+    if update.state == "completed" {
+      let _ = std::fs::remove_file(&aside);
+    } else {
+      let _ = unsafe { running.operation.Cancel() };
+      put_back(aside, PathBuf::from(&running.path));
+    }
+  }
+  if !running.shown || update.state != "completed" || update.path != running.path {
+    (running.report)(update);
+  }
   download_finished(&running.label);
+}
+
+/// Як у Firefox: щойно файл увесь на диску, інтерфейс показує завантаження завершеним — не чекаючи, поки WebView2
+/// перевірить файл (антивірус, SmartScreen; для великого інсталятора — десятки секунд) і, бува, ще й притримає його до
+/// підтвердження (keep_download). Це WebView2 доробляє далі сам, а інтерфейс почує, лише якщо скінчиться інакше.
+/// true — показано. Лише в головному потоці.
+fn show_complete(id: u64) -> bool {
+  let Some((operation, path, report, replaced)) = DOWNLOADS.with(|downloads| {
+    downloads
+      .borrow()
+      .get(&id)
+      .filter(|running| !running.shown && running.keeping.is_none())
+      .map(|running| (running.operation.clone(), running.path.clone(), running.report.clone(), running.replaced))
+  }) else {
+    return false;
+  };
+  let Ok(update) = download_update(id, &operation, &path) else {
+    return false;
+  };
+  let whole = update.state == "in-progress"
+    && update.total > 0
+    && update.received >= update.total
+    && written(Path::new(&update.path), replaced) >= update.total;
+  if whole {
+    // «Замінити»: новий файл уже весь на місці старого — відсунутий старий більше не потрібен.
+    let aside = DOWNLOADS.with(|downloads| {
+      let mut downloads = downloads.borrow_mut();
+      let running = downloads.get_mut(&id)?;
+      running.shown = true;
+      running.aside.take()
+    });
+    if let Some(aside) = aside {
+      let _ = std::fs::remove_file(aside);
+    }
+    report(DownloadUpdate { state: "completed", received: update.total, ..update });
+  }
+  whole
 }
 
 fn file_size(path: &Path) -> i64 {
   std::fs::metadata(path).map_or(0, |metadata| i64::try_from(metadata.len()).unwrap_or(i64::MAX))
 }
 
-/// Перевірка завантаження раз на секунду (check_downloads) — для того, про що WebView2 сам не скаже.
+/// Перевірка завантаження кілька разів на секунду (check_downloads) — для того, про що WebView2 сам не скаже.
 ///
 /// Коли сторінку, з якої йде завантаження, знищено (закрили вікно, перезавантажився інтерфейс), WebView2 докачує файл,
 /// але про нього більше не повідомляє. Тож якщо WebView2 мовчить, а на диску вже більше, перебіг береться з розміру
@@ -1582,6 +1690,8 @@ fn check_download(id: u64) {
   if keeping {
     return restore_kept(id);
   }
+  // Останні байти могли лягти на диск трохи пізніше, ніж WebView2 про них сказав.
+  show_complete(id);
   let Ok(update) = download_update(id, &operation, &path) else {
     return;
   };
@@ -1617,14 +1727,33 @@ fn check_download(id: u64) {
 /// на диску) дістає друге ім'я, завантаження скасовується — WebView2 видаляє файл під першим, — і restore_kept повертає
 /// файлу його назву. Лише в головному потоці.
 fn keep_download(id: u64, operation: &ICoreWebView2DownloadOperation, path: &Path) -> std::io::Result<()> {
-  let mut name = path.file_name().unwrap_or_default().to_owned();
-  name.push(".keep");
-  let copy = crate::downloads::unused_path(&path.with_file_name(name));
-  // Друге ім'я того самого файла (жорстке посилання) — миттєво й без копіювання; де таких немає (FAT) — перейменування.
-  std::fs::hard_link(path, &copy).or_else(|_| std::fs::rename(path, &copy))?;
+  let file_name = path.file_name().unwrap_or_default();
+  let keep_dir = DOWNLOADS.with(|downloads| downloads.borrow().get(&id).and_then(|running| running.keep_dir.clone()));
+  // Друге ім'я того самого файла (жорстке посилання) — миттєво й без копіювання. Спершу в теці застосунку, щоб у
+  // теці завантажень не з'являлося нічого зайвого; якщо вона на іншому диску — поряд із файлом, «назва.keep»;
+  // а де жорстких посилань немає (FAT) — файл перейменовується.
+  let in_keep_dir = keep_dir.and_then(|dir| {
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut name = std::ffi::OsString::from(format!("{id}-"));
+    name.push(file_name);
+    let copy = crate::downloads::unused_path(&dir.join(name));
+    std::fs::hard_link(path, &copy).ok().map(|()| copy)
+  });
+  let (copy, linked) = match in_keep_dir {
+    Some(copy) => (copy, true),
+    None => {
+      let mut name = file_name.to_owned();
+      name.push(".keep");
+      let copy = crate::downloads::unused_path(&path.with_file_name(name));
+      match std::fs::hard_link(path, &copy) {
+        Ok(()) => (copy, true),
+        Err(_) => std::fs::rename(path, &copy).map(|()| (copy, false))?,
+      }
+    }
+  };
   DOWNLOADS.with(|downloads| {
     if let Some(running) = downloads.borrow_mut().get_mut(&id) {
-      running.keeping = Some(Keeping { copy, since: Instant::now() });
+      running.keeping = Some(Keeping { copy, since: Instant::now(), linked });
     }
   });
   let _ = unsafe { operation.Cancel() };
@@ -1632,11 +1761,15 @@ fn keep_download(id: u64, operation: &ICoreWebView2DownloadOperation, path: &Pat
 }
 
 /// Збережений файл: щойно WebView2 видалив його під першим ім'ям, воно повертається. Лише в головному потоці.
+///
+/// Видаляє WebView2 не одразу після Cancel, а коли скінчить перевіряти файл (антивірус, SmartScreen): для нового
+/// великого інсталятора — за десяток секунд і пізніше. До того друге ім'я не можна чіпати: прибране раніше, воно
+/// забрало б файл із собою, щойно WebView2 видалить перше (так і лишався порожній файл на 0 байт).
 fn restore_kept(id: u64) {
-  let Some((operation, path, copy, since)) = DOWNLOADS.with(|downloads| {
+  let Some((operation, path, copy, since, linked)) = DOWNLOADS.with(|downloads| {
     downloads.borrow().get(&id).and_then(|running| {
       let keeping = running.keeping.as_ref()?;
-      Some((running.operation.clone(), running.path.clone(), keeping.copy.clone(), keeping.since))
+      Some((running.operation.clone(), running.path.clone(), keeping.copy.clone(), keeping.since, keeping.linked))
     })
   }) else {
     return;
@@ -1645,32 +1778,61 @@ fn restore_kept(id: u64) {
     return;
   };
   let path = PathBuf::from(&update.path);
-  let gone = !path.exists();
-  if !gone && since.elapsed() < KEEP_TIMEOUT {
-    return;
-  }
-  let kept = if gone {
-    std::fs::rename(&copy, &path).map_or(copy, |()| path)
-  } else if update.state != "in-progress" {
-    // Скасоване, а файл WebView2 так і не видалив — він той самий, друге ім'я зайве.
-    let _ = std::fs::remove_file(&copy);
-    path
+  let waited = since.elapsed() >= KEEP_TIMEOUT;
+  let kept = if linked && path.exists() {
+    if !waited {
+      return;
+    }
+    if update.state != "in-progress" && snapshot(&path) == snapshot(&copy) {
+      // Скасоване, а файл WebView2 так і не видалив — він той самий, друге ім'я зайве.
+      let _ = std::fs::remove_file(&copy);
+      path
+    } else {
+      // Скасувати не вдалося (під першим ім'ям файл ще може зникнути) чи на місці першого вже інший файл — наш
+      // лягає поряд, під вільною назвою.
+      beside(copy, &path)
+    }
   } else {
-    // Скасувати не вдалося, і під першим ім'ям файл ще може зникнути — лишається другим.
-    copy
+    // Перейменований файл (FAT) WebView2 видаляє за першим ім'ям так само пізно, а побачити це не можна — тож ім'я
+    // повертається лише після найдовшого очікування.
+    if !linked && !waited {
+      return;
+    }
+    match std::fs::rename(&copy, &path) {
+      Ok(()) => path,
+      // Ім'я ще зайняте (WebView2 саме видаляє файл) — наступна перевірка спробує знову.
+      Err(_) if !waited => return,
+      Err(_) => beside(copy, &path),
+    }
   };
-  mark_from_internet(&kept, &update.url);
+  // Порожній чи неповний файл — не завантажений, хоч би що.
+  let received = file_size(&kept);
+  let whole = received > 0 && received >= update.total;
+  if whole {
+    mark_from_internet(&kept, &update.url);
+  }
   finish_download(DownloadUpdate {
     path: kept.to_string_lossy().into_owned(),
-    received: file_size(&kept),
-    state: "completed",
+    received,
+    state: if whole { "completed" } else { "failed" },
     ..update
   });
+}
+
+/// Друге ім'я файла `copy` — у теку й під вільну назву поряд із `path` («назва (1).exe»), щоб файл був там, де його
+/// шукатимуть, а не в теці застосунку; не вдалося — лишається, де був.
+fn beside(copy: PathBuf, path: &Path) -> PathBuf {
+  let free = crate::downloads::unused_path(path);
+  std::fs::rename(&copy, &free).map_or(copy, |()| free)
 }
 
 /// Позначка «з інтернету» (Zone.Identifier), яку WebView2 ставить завантаженим файлам, а неперевіреному ще не поставив:
 /// за нею Windows перевіряє файл перед запуском.
 fn mark_from_internet(path: &Path, url: &str) {
+  // Потік :Zone.Identifier файла, якого вже немає, створив би на його місці новий, порожній.
+  if !path.is_file() {
+    return;
+  }
   let mut stream = path.as_os_str().to_owned();
   stream.push(":Zone.Identifier");
   if !Path::new(&stream).exists() {
@@ -1679,7 +1841,7 @@ fn mark_from_internet(path: &Path, url: &str) {
 }
 
 /// WebView2 інколи так і не надсилає StateChanged про кінець завантаження: файл уже весь на диску, а інтерфейс
-/// показує, що він завантажується. Тож, поки щось завантажується, раз на секунду стан перевіряється й напряму
+/// показує, що він завантажується. Тож, поки щось завантажується, кілька разів на секунду стан перевіряється й напряму
 /// (check_download).
 /// Лише в головному потоці.
 fn check_downloads(app: &AppHandle) {

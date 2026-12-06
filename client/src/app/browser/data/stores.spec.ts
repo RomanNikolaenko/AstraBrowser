@@ -104,6 +104,32 @@ describe('browser data stores', () => {
     expect(downloads.started()).toBe(2);
   });
 
+  it('should correct a download already shown as finished when the engine ends it differently', () => {
+    const downloads = TestBed.inject(DownloadsStore);
+    const end = (state: 'completed' | 'failed', path: string, received = 100) =>
+      downloads.track({
+        id: 7,
+        url: 'https://x.example/setup.exe',
+        path,
+        fileName: path.split('\\').pop() ?? '',
+        received,
+        total: 100,
+        state,
+      });
+
+    // Як у Firefox: файл увесь на диску — уже «завантажено», хоч рушій ще перевіряє його.
+    end('completed', 'C:\\D\\setup.exe');
+    // Те саме ще раз нічого не змінює; інша назва чи збій — виправляють той самий запис, а не додають новий.
+    end('completed', 'C:\\D\\setup.exe');
+    end('completed', 'C:\\D\\setup (1).exe');
+    expect(downloads.recent().map((entry) => [entry.fileName, entry.status, entry.path])).toEqual([
+      ['setup (1).exe', 'completed', 'C:\\D\\setup (1).exe'],
+    ]);
+    end('failed', 'C:\\D\\setup (1).exe', 0);
+    expect(downloads.recent().map((entry) => [entry.fileName, entry.status])).toEqual([['setup (1).exe', 'failed']]);
+    expect(downloads.active()).toEqual([]);
+  });
+
   it('should keep downloads newest first', () => {
     // Записи з 1970 року: щоб їх не прибрало як давні, список — «Завжди».
     TestBed.inject(SettingsStore).downloadsDays.set(0);

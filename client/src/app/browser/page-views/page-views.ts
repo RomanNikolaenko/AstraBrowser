@@ -45,6 +45,11 @@ export interface PageCrashedEvent {
 
 export type PageFailure = 'exited' | 'unresponsive' | 'browser';
 
+/** Сайт закрив сам себе (window.close()); його webview уже знищено (server/src/page_events.rs). */
+export interface PageCloseRequestedEvent {
+  readonly label: string;
+}
+
 /** Сайт просить дозвіл (камера, мікрофон…). */
 export interface PagePermissionEvent {
   readonly label: string;
@@ -241,6 +246,7 @@ interface PageEvents {
   'page://trackers': PageTrackersEvent;
   'page://external': PageExternalEvent;
   'page://crashed': PageCrashedEvent;
+  'page://close-requested': PageCloseRequestedEvent;
   'page://permission': PagePermissionEvent;
   'page://context': PageContextEvent;
   'page://shortcut': PageShortcutEvent;

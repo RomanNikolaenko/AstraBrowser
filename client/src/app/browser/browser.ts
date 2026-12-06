@@ -726,6 +726,7 @@ export class Browser {
         this.pageViews.on('page://trackers', (event) => this.onPageTrackers(event)),
         this.pageViews.on('page://external', (event) => void this.onPageExternal(event)),
         this.pageViews.on('page://crashed', (event) => this.onPageCrashed(event)),
+        this.pageViews.on('page://close-requested', ({ label }) => this.onPageCloseRequested(label)),
         this.pageViews.on('page://permission', (event) => this.onPagePermission(event)),
         this.pageViews.on('page://context', (event) => this.onPageContext(event)),
         this.pageViews.on('page://shortcut', (event) => this.onPageShortcut(event)),
@@ -1961,6 +1962,17 @@ export class Browser {
     const tab = this.tabByLabel(label);
     if (tab?.site) {
       this.updateSite(tab.id, (site) => ({ ...site, crashed: failure, loading: false, playing: false, audible: false }));
+    }
+  }
+
+  /**
+   * Сайт закрив сам себе (window.close(): вікно входу чи оплати, коли все готово) — як у Chrome, закривається його
+   * вкладка. Сторінки вже немає (її webview знищено), тож лишити вкладку не можна: вона застигла б мертвою.
+   */
+  private onPageCloseRequested(label: string): void {
+    const tab = this.tabByLabel(label);
+    if (tab) {
+      this.closeTab(tab.id);
     }
   }
 

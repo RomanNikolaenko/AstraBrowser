@@ -67,6 +67,8 @@ export class DownloadsStore {
   private readonly asking = signal<readonly DownloadPromptRequest[]>([]);
   /** Завантаження цього запуску, що вже скінчилися: запізнілі звістки про них нічого не змінюють. */
   private readonly finished = new Set<number>();
+  /** Запис списку кожного завершеного в цьому запуску завантаження — щоб виправити його, якщо рушій скінчив інакше. */
+  private readonly entryOf = new Map<number, string>();
   /** Скільки завантажень почалося від запуску — щоб кнопка завантажень кожне помітно позначала. */
   private readonly startedCount = signal(0);
   private readonly sessionStart = Date.now();
@@ -107,6 +109,18 @@ export class DownloadsStore {
   track(progress: DownloadProgress): void {
     const { id, url, path, fileName, received, total } = progress;
     if (this.finished.has(id)) {
+      // Завершеним його показано, щойно файл увесь на диску (як у Firefox), а рушій доробив своє інакше: збій
+      // (скажімо, антивірус файл не пропустив) чи файл під іншою назвою — той самий запис виправляється. Решта
+      // запізнілих звісток (перебіг, «скасовано» навздогін) нічого не змінює.
+      const entry = this.entryOf.get(id);
+      const status = progress.state;
+      const corrected =
+        status === 'failed' || (status === 'completed' && this.items().some((item) => item.id === entry && item.path !== path));
+      if (entry && corrected) {
+        this.items.update((items) =>
+          items.map((item) => (item.id === entry ? { ...item, fileName, path, status, size: received || total } : item))
+        );
+      }
       return;
     }
     if (progress.state === 'in-progress') {
@@ -122,12 +136,16 @@ export class DownloadsStore {
     }
     this.finished.add(id);
     this.running.update((running) => running.filter((download) => download.id !== id));
-    this.add({ fileName, url, path, size: received || total, status: progress.state, finishedAt: Date.now() });
+    const entry = this.add({ fileName, url, path, size: received || total, status: progress.state, finishedAt: Date.now() });
+    this.entryOf.set(id, entry);
   }
 
-  add(download: Omit<DownloadEntry, 'id'>): void {
-    this.items.update((items) => [...items, { ...download, id: crypto.randomUUID() }]);
+  /** Додає запис і повертає його id. */
+  add(download: Omit<DownloadEntry, 'id'>): string {
+    const id = crypto.randomUUID();
+    this.items.update((items) => [...items, { ...download, id }]);
     this.trim(this.settings.downloadsDays());
+    return id;
   }
 
   remove(id: string): void {

@@ -16,7 +16,7 @@ use tauri::{Url, Webview};
 use webview2_com::{
   take_pwstr, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, GetNonDefaultPermissionSettingsCompletedHandler,
   Microsoft::Web::WebView2::Win32::*, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
-  SetPermissionStateCompletedHandler, TrySuspendCompletedHandler,
+  SetPermissionStateCompletedHandler, TrySuspendCompletedHandler, WindowCloseRequestedEventHandler,
 };
 use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
@@ -50,6 +50,26 @@ pub fn watch_process_failed(webview: &Webview, report: impl Fn(Failure) + Send +
     };
     if let Err(error) = watch() {
       log::warn!("page: не вдалося стежити за процесом сторінки: {error}");
+    }
+  })
+}
+
+/// Сайт закрив сам себе (window.close(): вікно входу чи оплати, коли все готово; WebView2 дозволяє це, як Chrome, лише
+/// вкладці, яку відкрив скрипт чи де ще не переходили далі) — `closed()`. Сам webview тоді вже знищено (wry закриває
+/// його вікно), тож вкладку треба закрити — інакше вона лишилася б із мертвою сторінкою, що не показується й не
+/// відкриває адрес.
+pub fn watch_close_requested(webview: &Webview, closed: impl Fn() + Send + 'static) -> tauri::Result<()> {
+  webview.with_webview(move |platform| {
+    let watch = || -> windows_core::Result<()> {
+      let handler = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+        closed();
+        Ok(())
+      }));
+      let mut token = 0;
+      unsafe { core(&platform)?.add_WindowCloseRequested(&handler, &mut token) }
+    };
+    if let Err(error) = watch() {
+      log::warn!("page: не вдалося стежити за закриттям сторінки: {error}");
     }
   })
 }

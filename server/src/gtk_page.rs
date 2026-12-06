@@ -478,6 +478,15 @@ pub fn watch_process_failed(webview: &Webview, report: impl Fn(Failure) + Send +
   })
 }
 
+/// Сайт закрив сам себе (window.close()) — `closed()`. Сам webview тоді вже знищено (wry знищує його на сигнал close),
+/// тож вкладку треба закрити — інакше вона лишилася б із мертвою сторінкою.
+pub fn watch_close_requested(webview: &Webview, closed: impl Fn() + Send + 'static) -> tauri::Result<()> {
+  webview.with_webview(move |platform| {
+    let view: webkit2gtk::WebView = platform.inner();
+    view.connect_close(move |_| closed());
+  })
+}
+
 // --- Гарячі клавіші ---
 
 /// Гарячі клавіші браузера, натиснуті, поки фокус у сайті: самі клавіші отримує webview сайту, тож вони
