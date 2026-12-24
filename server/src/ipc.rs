@@ -9,8 +9,8 @@
 use tauri::{ipc::Invoke, Wry};
 
 use crate::{
-  adblock, addresses, auth, browsing_data, cards, default_browser, dns, downloads, external, favicons, fullscreen, i18n, launch,
-  logging, pages, passwords, screenshots, suggest, sync, tracking, updates, window_drag, window_size,
+  adblock, addresses, auth, browsing_data, cards, default_browser, diagnostics, dns, downloads, external, favicons, fullscreen,
+  i18n, launch, logging, pages, passwords, screenshots, suggest, sync, tracking, updates, window_drag, window_size,
 };
 
 /// Прив'язки для інтерфейсу (оновлюються під час розробки й перевіряються тестом).
@@ -132,6 +132,8 @@ fn specta() -> tauri_specta::Builder<Wry> {
       i18n::app_set_language,
       logging::app_log_error,
       logging::app_open_logs,
+      diagnostics::diagnostics_enabled,
+      diagnostics::diagnostics_set_enabled,
       default_browser::default_browser_state,
       default_browser::default_browser_open_settings,
       external::open_external,
@@ -165,6 +167,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     Box::new(tauri::generate_handler![pages::page_screenshot, screenshots::file_save]);
   move |invoke| {
     let command = invoke.message.command().to_string();
+    if let tauri::ipc::InvokeBody::Json(args) = invoke.message.payload() {
+      diagnostics::command(&command, args);
+    }
     logging::timed_command(&command, || match command.as_str() {
       "page_screenshot" | "file_save" => binary(invoke),
       _ => typed(invoke),

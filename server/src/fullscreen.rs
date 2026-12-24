@@ -36,6 +36,8 @@ use windows::Win32::{
     WS_POPUP,
   },
 };
+
+use crate::diagnostics::note;
 use windows_core::{w, BOOL};
 
 #[tauri::command]
@@ -221,6 +223,7 @@ pub fn dismiss(page: &Webview) {
 /// а тоді з нього виходить і сама сторінка, як у Chrome. Інакше, повернувшись на вкладку, відео лишалося б «на весь
 /// екран» у звичайному вікні, а кнопка повного екрана плеєра спершу лише виводила б із нього.
 pub fn exit(page: &Webview) {
+  note(page.label(), || "повний екран: інтерфейс виводить сторінку".into());
   begin_exit(page, false);
   dismiss(page);
   // Після dismiss, у тій самій черзі головного потоку: сайт уже не на весь екран, тож сторінка вийде одразу, без
@@ -283,6 +286,10 @@ fn finish_exit(page: &Webview, id: Option<u64>) {
     };
     exiting.remove(index)
   };
+  note(page.label(), || {
+    let why = if id.is_some() { "не перемалювалася вчасно" } else { "перемалювалася" };
+    format!("повний екран: вихід завершено, сторінка {why}, ховаємо={}", item.hide)
+  });
   if item.hide {
     let _ = page.hide();
   }
@@ -690,6 +697,7 @@ fn interface_bounds(window: &Window, keep: Option<RECT>) -> Option<RECT> {
 
 /// Сайт на весь екран: вікно — на весь монітор, сайт — на все вікно, поверх інтерфейсу.
 fn enter(page: &Webview, before: Before) {
+  note(page.label(), || "повний екран: вікно розгортається".into());
   let window = page.window();
   let label = page.label().to_string();
   let _ = page.with_webview(move |platform| {
@@ -743,6 +751,7 @@ fn enter(page: &Webview, before: Before) {
 
 /// Сторінка вже не на весь екран (чи її виводять): вікно й сайт — як були.
 fn leave(page: &Webview) {
+  note(page.label(), || "повний екран: вікно повертається".into());
   let window = page.window();
   let Some(item) = ({
     let mut held = held();

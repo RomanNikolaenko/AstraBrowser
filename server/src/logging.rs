@@ -14,6 +14,8 @@ use std::{
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
+use crate::diagnostics;
+
 const FILE: &str = "astra-browser";
 /// Найдовше повідомлення з інтерфейсу.
 const MESSAGE_LIMIT: usize = 4000;
@@ -102,7 +104,14 @@ pub fn watch_main_thread(app: AppHandle) {
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
   let builder = tauri_plugin_log::Builder::new()
     .clear_targets()
-    .target(Target::new(TargetKind::LogDir { file_name: Some(FILE.into()) }))
+    .target(
+      Target::new(TargetKind::LogDir { file_name: Some(FILE.into()) }).filter(|record| record.target() != diagnostics::TARGET),
+    )
+    // Докладний журнал — окремим файлом (diagnostics.rs).
+    .target(
+      Target::new(TargetKind::LogDir { file_name: Some("astra-diagnostics".into()) })
+        .filter(|record| record.target() == diagnostics::TARGET),
+    )
     .max_file_size(1_000_000)
     .rotation_strategy(RotationStrategy::KeepSome(2))
     .timezone_strategy(TimezoneStrategy::UseLocal)

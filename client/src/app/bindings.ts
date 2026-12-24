@@ -237,6 +237,9 @@ export const commands = {
 	appLogError: (message: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("app_log_error", { message }, options),
 	/**  Показати файл журналу в Провіднику (чи теку, якщо записів ще не було). */
 	appOpenLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_logs", undefined, options),
+	diagnosticsEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("diagnostics_enabled", undefined, options),
+	/**  Вмикає чи вимикає журнал. Скрипт сторінки дістають вкладки, відкриті після цього. */
+	diagnosticsSetEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("diagnostics_set_enabled", { enabled }, options),
 	defaultBrowserState: (options?: InvokeOptions) => __TAURI_INVOKE<DefaultBrowserState>("default_browser_state", undefined, options),
 	/**
 	 *  «Параметри Windows» → «Програми за замовчуванням» на сторінці Astra: там людина вибирає його для посилань. У Linux —

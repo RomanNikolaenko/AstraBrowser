@@ -15,6 +15,7 @@ mod cards;
 #[cfg(all(debug_assertions, not(windows)))]
 mod debug_eval;
 mod default_browser;
+mod diagnostics;
 mod dns;
 // Linux: DNS через HTTPS — проксі в самому браузері.
 #[cfg(target_os = "linux")]
@@ -139,6 +140,7 @@ fn main() {
       logging::log_panics();
       logging::watch_main_thread(app.handle().clone());
       log::info!("Astra Browser {} запущено", app.package_info().version);
+      diagnostics::start(app.handle());
       adblock::start(app.handle());
       tracking::start(app.handle());
       // Ключ, яким шифруються дані на диску, — у сховищі секретів системи (у Windows — DPAPI, без ключа).

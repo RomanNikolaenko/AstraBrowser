@@ -143,7 +143,7 @@ export const PRIVACY: LegalDocument = {
     {
       heading: '5. Data on your computer',
       blocks: [
-        'Cookies, cache and site data, history, downloads and settings are stored on your computer. Saved passwords are encrypted there with Windows. The browser keeps an error log to find crashes — it stays on your computer and contains no page addresses. You can clear this data in “Settings” → “Clear browsing data”.',
+        'Cookies, cache and site data, history, downloads and settings are stored on your computer. Saved passwords are encrypted there with Windows. The browser keeps an error log to find crashes — it stays on your computer and contains no page addresses. The detailed log, if you turn it on yourself in “Help”, also stays on your computer but contains the names of the sites you open. You can clear this data in “Settings” → “Clear browsing data”.',
         'Private and guest windows keep none of it after they are closed.',
       ],
     },

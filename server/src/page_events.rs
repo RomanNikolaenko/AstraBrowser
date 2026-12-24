@@ -42,6 +42,14 @@ pub fn watch_process_failed(webview: &Webview, report: impl Fn(Failure) + Send +
           COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Failure::Browser,
           _ => return Ok(()),
         };
+        if let Ok(args) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+          let (mut reason, mut code) = (COREWEBVIEW2_PROCESS_FAILED_REASON::default(), 0);
+          unsafe {
+            args.Reason(&mut reason)?;
+            args.ExitCode(&mut code)?;
+          }
+          log::warn!("Процес сторінки: причина {}, код завершення {code:#x}", reason.0);
+        }
         report(failure);
         Ok(())
       }));

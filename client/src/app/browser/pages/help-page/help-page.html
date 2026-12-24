@@ -62,6 +62,24 @@
       </span>
       <button class="page__button" type="button" (click)="openLog()">{{ 'Відкрити журнал' | t }}</button>
     </div>
+    <div class="page__list help-log">
+      <span class="help-log__text">
+        <span class="page__name" id="help-diagnostics-name">{{ 'Докладний журнал' | t }}</span>
+        <span class="page__meta" id="help-diagnostics-hint">
+          {{
+            'Для збоїв, що трапляються зрідка: відео не вантажиться, прокрутка стрибає. Записує дії з вкладками, стан відео й невдалі запити — з назвами сайтів, але без повних адрес і набраного тексту. Приватні вікна не записуються, файл лишається на цьому комп’ютері. Діє для вкладок, відкритих після ввімкнення.'
+              | t
+          }}
+        </span>
+      </span>
+      <app-switch
+        inputId="help-diagnostics"
+        inputName="diagnostics"
+        ariaLabelledby="help-diagnostics-name"
+        ariaDescribedby="help-diagnostics-hint"
+        [checked]="diagnostics()"
+        (checkedChange)="setDiagnostics($event)" />
+    </div>
     @if (logError(); as message) {
       <p class="help-log__error" role="alert">{{ message | t }}</p>
     }

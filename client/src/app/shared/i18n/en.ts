@@ -564,6 +564,10 @@ export const EN: Readonly<Record<string, string>> = {
   'Браузер записує свої помилки у файл на цьому комп’ютері. Його можна надіслати, коли просите про допомогу.':
     'The browser writes its errors to a file on this computer. You can send it when asking for help.',
   'Відкрити журнал': 'Open log',
+  'Докладний журнал': 'Detailed log',
+  'Для збоїв, що трапляються зрідка: відео не вантажиться, прокрутка стрибає. Записує дії з вкладками, стан відео й невдалі запити — з назвами сайтів, але без повних адрес і набраного тексту. Приватні вікна не записуються, файл лишається на цьому комп’ютері. Діє для вкладок, відкритих після ввімкнення.':
+    'For problems that happen now and then: a video doesn’t load, the page scrolls by itself. Records tab actions, video state and failed requests — with site names, but without full addresses or typed text. Private windows are never recorded, and the file stays on this computer. Applies to tabs opened after you turn it on.',
+  'Не вдалося змінити докладний журнал.': 'Couldn’t change the detailed log.',
   Документи: 'Documents',
   'Умови користування': 'Terms of Use',
   'Політика конфіденційності': 'Privacy Policy',

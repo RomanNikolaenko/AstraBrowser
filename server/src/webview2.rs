@@ -46,6 +46,7 @@ use windows_core::{w, IUnknown, Interface, BOOL, HSTRING, PWSTR};
 pub use crate::page_types::{Area, Autoplay, ClearKinds, PictureInPicture, ReloadMode};
 use crate::{
   adblock::{AdBlock, Verdict},
+  diagnostics::{note, short_url},
   downloads::{DownloadRequest, DownloadUpdate},
   page_counters::Blocked,
   page_types::TabDirection,
@@ -655,7 +656,7 @@ fn decode_screenshot(result: windows_core::Result<String>) -> Result<Vec<u8>, St
   base64::Engine::decode(&base64::engine::general_purpose::STANDARD, shot.data.as_bytes()).map_err(|error| error.to_string())
 }
 
-fn devtools(
+pub(crate) fn devtools(
   core: &ICoreWebView2,
   method: &str,
   params: &str,
@@ -966,8 +967,9 @@ pub fn block_ads(
   url: String,
   report: impl Fn(Blocked) + Send + 'static,
 ) -> tauri::Result<()> {
+  let label = webview.label().to_string();
   webview.with_webview(move |platform| {
-    let watch = core(&platform).and_then(|core| watch_requests(&core, platform.environment(), app, ui, &url, report));
+    let watch = core(&platform).and_then(|core| watch_requests(&core, platform.environment(), app, ui, label, &url, report));
     if let Err(error) = watch {
       log::warn!("adblock: не вдалося під'єднатися до сторінки: {error}");
     }
@@ -977,6 +979,8 @@ pub fn block_ads(
 /// Що блокувальник знає про документ вкладки.
 #[derive(Default)]
 struct AdPage {
+  /// Мітка сторінки — для докладного журналу.
+  label: String,
   /// Адреса документа (без #…) — джерело запитів для правил — і її хост.
   url: String,
   host: String,
@@ -990,6 +994,7 @@ fn watch_requests(
   environment: ICoreWebView2Environment,
   app: AppHandle,
   ui: String,
+  label: String,
   first_url: &str,
   report: impl Fn(Blocked) + 'static,
 ) -> windows_core::Result<()> {
@@ -1005,7 +1010,7 @@ fn watch_requests(
     Err(_) => unsafe { core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)? },
   }
 
-  let page = Rc::new(RefCell::new(AdPage::default()));
+  let page = Rc::new(RefCell::new(AdPage { label, ..AdPage::default() }));
   let report = Rc::new(report);
   start_page(core, &page, &app, first_url, false, &*report)?;
   let (on_request_page, on_request_report, on_request_app, on_request_ui) =
@@ -1055,9 +1060,9 @@ fn on_request(
       headers.SetHeader(w!("DNT"), w!("1"))?;
     }
   }
-  let (page_url, page_host) = {
+  let (page_label, page_url, page_host) = {
     let page = page.borrow();
-    (page.url.clone(), page.host.clone())
+    (page.label.clone(), page.url.clone(), page.host.clone())
   };
   let Some(kind) = request_type(context, &uri, &page_url) else {
     return Ok(());
@@ -1072,6 +1077,7 @@ fn on_request(
         replace @ Verdict::Replace { .. } => replace,
         _ => Verdict::Block,
       };
+      note_blocked(&page_label, "захист від стеження", kind, &uri, &verdict);
       respond(args, environment, &page_url, verdict)?;
       let host = Url::parse(&uri).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
       report(Blocked::Tracker(category, host));
@@ -1086,9 +1092,20 @@ fn on_request(
   if matches!(verdict, Verdict::Allow) {
     return Ok(());
   }
+  note_blocked(&page_label, "блокувальник", kind, &uri, &verdict);
   respond(args, environment, &page_url, verdict)?;
   report(Blocked::Ad);
   Ok(())
+}
+
+/// У докладний журнал — лише те, без чого сайт може зламатися: дані й відео, а не картинки та скрипти реклами.
+fn note_blocked(label: &str, who: &str, kind: &str, uri: &str, verdict: &Verdict) {
+  if matches!(kind, "xmlhttprequest" | "media") {
+    note(label, || {
+      let what = if matches!(verdict, Verdict::Replace { .. }) { "підміна" } else { "відмова" };
+      format!("{who}: {what} {kind} {}", short_url(uri))
+    });
+  }
 }
 
 /// Відповідь замість сервера на заблокований (`Block`) чи підмінений (`Replace`) запит.
@@ -1611,6 +1628,9 @@ fn finish_download(update: DownloadUpdate) {
   let Some(running) = DOWNLOADS.with(|downloads| downloads.borrow_mut().remove(&update.id)) else {
     return;
   };
+  note(&running.label, || {
+    format!("завантаження {}: {} з {}, показане раніше={}", update.state, update.received, update.total, running.shown)
+  });
   // «Замінити»: старий файл, відсунутий на час завантаження, — геть, а як не вдалося — назад на місце. Обірване
   // WebView2 ще може докачати саме (і дописало б у повернутий файл) — тож спершу скасовуємо його.
   if let Some(aside) = running.aside.clone() {

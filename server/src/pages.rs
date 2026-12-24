@@ -353,6 +353,10 @@ fn on_page_message(
       let _ = app.emit_to(ui, "page://new-tab", event);
       None
     }
+    "diagnostics" if message.get("token")?.as_str()? == token => {
+      crate::diagnostics::page_message(label, message);
+      None
+    }
     // Таку вкладку інтерфейс не присипляє.
     "media" if message.get("token")?.as_str()? == token => {
       let playing = message.get("playing")?.as_bool()?;
@@ -494,6 +498,12 @@ pub async fn page_open(
     .initialization_script(media_script(&page_token))
     .initialization_script(fullscreen_script(&page_token))
     .initialization_script(crate::translate::page_script(&page_token));
+  #[cfg(windows)]
+  let builder = if crate::diagnostics::records(&label) {
+    builder.initialization_script(crate::diagnostics::page_script(&page_token))
+  } else {
+    builder
+  };
 
   // Cookies, входи й сховище сайтів — свої в кожного облікового запису Astra (profiles.rs).
   let builder = match crate::profiles::site_data_dir(&app) {
@@ -533,7 +543,7 @@ pub async fn page_open(
     let _ = crate::gtk_tracking::attach(&webview);
     // Паролі, адреси й картки, масштаб коліщатком і переклад виділеного — ті самі скрипти, що й у Windows, але в
     // окремому світі WebKit (gtk_page.rs).
-    let scripts = vec![
+    let mut scripts = vec![
       crate::passwords::page_script(&page_token),
       crate::addresses::page_script(&page_token),
       zoom_script(&page_token),
@@ -541,6 +551,9 @@ pub async fn page_open(
       media_script(&page_token),
       crate::translate::page_script(&page_token),
     ];
+    if crate::diagnostics::records(&label) {
+      scripts.push(crate::diagnostics::page_script(&page_token));
+    }
     crate::gtk_page::add_page_scripts(&webview, scripts).map_err(|error| error.to_string())?;
   }
   #[cfg(windows)]
@@ -568,6 +581,10 @@ pub async fn page_open(
   // Куки й сховища трекерів — вбудований захист WebView2 на рівні, вибраному в налаштуваннях; SmartScreen — так само.
   #[cfg(windows)]
   webview2::set_tracking_prevention(&webview, privacy.level).map_err(|error| error.to_string())?;
+  #[cfg(windows)]
+  if crate::diagnostics::records(&label) {
+    let _ = crate::diagnostics::watch_network(&webview);
+  }
   #[cfg(windows)]
   crate::page_events::set_smart_screen(&webview, privacy.smart_screen).map_err(|error| error.to_string())?;
   #[cfg(windows)]
