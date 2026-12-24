@@ -40,6 +40,7 @@ import { DownloadPrompt } from './download-prompt/download-prompt';
 import { Screenshot } from './screenshot/screenshot';
 import { isTranslated } from './translator/translate-urls';
 import { SyncService } from './sync/sync';
+import { PageTranslation } from './translator/translator';
 import { TranslateLanguageStore } from './translator/translate-language';
 import { DEFAULT_ZOOM, WheelZoom, isZoomLevel, zoomIn, zoomOut } from './zoom';
 import { Translator } from './translator/translator';
@@ -59,6 +60,7 @@ import {
   PageAdBlockEvent,
   PageExternalEvent,
   PageCrashedEvent,
+  PageTranslationEvent,
   PageFailure,
   PagePermissionEvent,
   PageContextEvent,
@@ -113,7 +115,7 @@ import { PopupBlocked } from './popup-blocked/popup-blocked';
 import { PermissionsStore } from './data/permissions';
 import { UpdateStore } from './data/updates';
 import { LaunchLinks } from './launch/launch-links';
-import { translatePageUrl, translateTextUrl } from './translator/translate-urls';
+import { translateTextUrl } from './translator/translate-urls';
 import { SavedSession, SavedTab, SessionStore } from './session/session';
 import { OmniboxSuggestions, SUGGESTIONS_ID, suggestionId } from './omnibox/omnibox-suggestions';
 import { Suggestion, inlineCompletion, localSuggestions, withSearchSuggestions } from './omnibox/suggestions';
@@ -154,6 +156,8 @@ interface Site {
   readonly blocked: number;
   /** Елементи стеження, які захист від стеження заблокував на поточній сторінці. */
   readonly trackers: readonly BlockedTracker[];
+  /** Сторінку перекладено на місці чи саме перекладається; немає — вона мовою оригіналу. */
+  readonly translation?: PageTranslation;
   /** Процес сторінки впав чи не відповідає — замість неї екран «Сторінка аварійно завершила роботу». */
   readonly crashed?: PageFailure;
   /** Фонову вкладку приспано, щоб звільнити пам'ять (прокинеться, щойно її відкриють). */
@@ -174,6 +178,8 @@ interface ClosedTab {
   readonly index: number;
 }
 
+/** Скільки чекати, поки скрипт сторінки візьметься перекладати. */
+const TRANSLATION_START_MS = 3000;
 /** Скільки закритих вкладок пам'ятати. */
 const CLOSED_TABS_LIMIT = 25;
 /** Скільки значок звуку лишається у вкладці, коли звук затих (Site.audible). */
@@ -419,8 +425,11 @@ export class Browser {
   private readonly screenshot = viewChild.required(Screenshot);
   private readonly toolsButton = viewChild.required<ElementRef<HTMLElement>>('toolsButton');
 
-  /** Сторінка у вкладці показується в перекладі Google — кнопка перекладу в адресному рядку акцентна. */
-  protected readonly pageTranslated = computed(() => isTranslated(this.activeSiteUrl()));
+  protected readonly activeTranslation = computed(() => this.activeTab().site?.translation);
+  /** Сторінку перекладено — кнопка перекладу в адресному рядку акцентна. */
+  protected readonly pageTranslated = computed(
+    () => this.activeTranslation()?.state === 'translated' || isTranslated(this.activeSiteUrl())
+  );
 
   /** Адреса сайту в активній вкладці (порожня — у вкладці не сайт): для перекладача. */
   protected readonly activeSiteUrl = computed(() => {
@@ -726,6 +735,7 @@ export class Browser {
         this.pageViews.on('page://trackers', (event) => this.onPageTrackers(event)),
         this.pageViews.on('page://external', (event) => void this.onPageExternal(event)),
         this.pageViews.on('page://crashed', (event) => this.onPageCrashed(event)),
+        this.pageViews.on('page://translation', (event) => this.onPageTranslation(event)),
         this.pageViews.on('page://close-requested', ({ label }) => this.onPageCloseRequested(label)),
         this.pageViews.on('page://permission', (event) => this.onPagePermission(event)),
         this.pageViews.on('page://context', (event) => this.onPageContext(event)),
@@ -1966,6 +1976,43 @@ export class Browser {
   }
 
   /**
+   * Перекладає сторінку на місці, без перезавантаження (server/src/page_translate.rs). Скрипт сторінки одразу
+   * відповідає «перекладаю»; мовчить — перекладати його немає де (PDF, код сторінки).
+   */
+  protected translatePage(language: string, tab: BrowserTab = this.activeTab()): void {
+    const label = tab.site?.label;
+    if (!label) {
+      return;
+    }
+    const set = (translation: PageTranslation) => this.updateSite(tab.id, (site) => ({ ...site, translation }));
+    const starting: PageTranslation = { state: 'working', language };
+    set(starting);
+    const failed = () => {
+      if (this.tabByLabel(label)?.site?.translation === starting) {
+        set({ state: 'error', language });
+      }
+    };
+    this.pageViews.translate(label, language).catch(failed);
+    setTimeout(failed, TRANSLATION_START_MS);
+  }
+
+  protected showOriginalPage(): void {
+    const tab = this.activeTab();
+    if (tab.site) {
+      this.updateSite(tab.id, (site) => ({ ...site, translation: undefined }));
+      this.ignore(this.pageViews.translate(tab.site.label, null));
+    }
+  }
+
+  private onPageTranslation({ label, state, language, source }: PageTranslationEvent): void {
+    const tab = this.tabByLabel(label);
+    if (tab) {
+      const translation = state === 'original' || !language ? undefined : { state, language, source: source ?? undefined };
+      this.updateSite(tab.id, (site) => ({ ...site, translation }));
+    }
+  }
+
+  /**
    * Сайт закрив сам себе (window.close(): вікно входу чи оплати, коли все готово) — як у Chrome, закривається його
    * вкладка. Сторінки вже немає (її webview знищено), тож лишити вкладку не можна: вона застигла б мертвою.
    */
@@ -2032,7 +2079,7 @@ export class Browser {
         break;
       case 'translate-page':
         if (tab.site) {
-          this.openSite(translatePageUrl(tab.site.url, this.translateLanguage.language()), tab);
+          this.translatePage(this.translateLanguage.language(), tab);
         }
         break;
       case 'screenshot':

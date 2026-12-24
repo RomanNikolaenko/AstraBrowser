@@ -10,7 +10,8 @@ use tauri::{ipc::Invoke, Wry};
 
 use crate::{
   adblock, addresses, auth, browsing_data, cards, default_browser, diagnostics, dns, downloads, external, favicons, fullscreen,
-  i18n, launch, logging, pages, passwords, screenshots, suggest, sync, tracking, updates, window_drag, window_size,
+  i18n, launch, logging, page_translate, pages, passwords, screenshots, suggest, sync, tracking, updates, window_drag,
+  window_size,
 };
 
 /// Прив'язки для інтерфейсу (оновлюються під час розробки й перевіряються тестом).
@@ -51,6 +52,7 @@ fn specta() -> tauri_specta::Builder<Wry> {
       pages::page_open_devtools,
       pages::page_close,
       pages::page_find,
+      page_translate::page_translate,
       adblock::adblock_status,
       adblock::adblock_set_enabled,
       adblock::adblock_set_site_enabled,

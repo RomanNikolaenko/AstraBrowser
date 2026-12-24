@@ -244,7 +244,13 @@
         <app-icon icon="apps" />
       </button>
       <app-tools-menu (openPage)="openPage($event)" (runAction)="runTool($event)" />
-      <app-translator [pageUrl]="activeSiteUrl()" (navigate)="openLink($event)" (openInNewTab)="openLinkInNewTab($event)" />
+      <app-translator
+        [pageUrl]="activeSiteUrl()"
+        [translation]="activeTranslation()"
+        (translatePage)="translatePage($event)"
+        (showOriginal)="showOriginalPage()"
+        (navigate)="openLink($event)"
+        (openInNewTab)="openLinkInNewTab($event)" />
       <button
         #extensionsButton
         class="toolbar__button"

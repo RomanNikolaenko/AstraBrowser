@@ -35,6 +35,8 @@ export const commands = {
 	 *  Скрипт через WebView2 дає сторінці «активацію користувача»; тут це прийнятно — пошук запускає сам користувач.
 	 */
 	pageFind: (label: string, query: string, backwards: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_find", { label, query, backwards }, options),
+	/**  Перекладає сторінку на мову `language`, а без неї — повертає оригінал. */
+	pageTranslate: (label: string, language: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_translate", { label, language }, options),
 	adblockStatus: (options?: InvokeOptions) => __TAURI_INVOKE<Status>("adblock_status", undefined, options),
 	/**  Вмикає чи вимикає блокування на всіх сайтах; відкриті сторінки побачать зміну після перезавантаження. */
 	adblockSetEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("adblock_set_enabled", { enabled }, options),

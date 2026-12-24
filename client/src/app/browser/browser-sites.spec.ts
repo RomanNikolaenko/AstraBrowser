@@ -165,6 +165,9 @@ class FakePageViews {
     this.calls.push(['find', label, query, backwards]);
     return Promise.resolve(this.findResult);
   }
+  translate(label: string, language: string | null) {
+    return this.record('translate', label, language);
+  }
   setMuted(label: string, muted: boolean) {
     return this.record('muted', label, muted);
   }
@@ -1723,15 +1726,34 @@ describe('Browser with sites', () => {
     expect(translate()?.getAttribute('aria-label')).toBe('Перекласти сторінку');
     expect(translate()?.classList).not.toContain('omnibox__translate--active');
 
-    pages.emit('page://navigation', {
-      label: label(1),
-      url: 'https://www-hltv-org.translate.goog/?_x_tr_sl=auto&_x_tr_tl=uk',
-      canGoBack: true,
-      canGoForward: false,
-    });
+    // На місці: сторінка не відкривається наново.
+    const opened = pages.called('open').length;
+    const translatorButton = (name: string) =>
+      [...element.querySelectorAll<HTMLButtonElement>('.translator__button')].find((node) => node.textContent?.trim() === name);
+    translatorButton('Перекласти сторінку')?.click();
+    await stable();
+    expect(pages.called('translate')).toEqual([[label(1), 'uk']]);
+    expect(translate()?.classList).not.toContain('omnibox__translate--active');
+    pages.emit('page://translation', { label: label(1), state: 'translated', language: 'uk', source: 'en' });
     await stable();
     expect(translate()?.classList).toContain('omnibox__translate--active');
     expect(translate()?.getAttribute('title')).toBe('Сторінку перекладено');
+    expect(pages.called('open')).toHaveLength(opened);
+    expect(pages.called('navigate')).toEqual([]);
+
+    translatorButton('Показати оригінал')?.click();
+    await stable();
+    expect(pages.called('translate').at(-1)).toEqual([label(1), null]);
+    expect(translate()?.classList).not.toContain('omnibox__translate--active');
+
+    // З контекстного меню — так само; інший сайт у цій вкладці — вже мовою оригіналу.
+    pages.emit('page://context', { label: label(1), action: 'translate-page' });
+    pages.emit('page://translation', { label: label(1), state: 'translated', language: 'uk', source: 'en' });
+    await stable();
+    expect(translate()?.classList).toContain('omnibox__translate--active');
+    pages.emit('page://translation', { label: label(1), state: 'original', language: null, source: null });
+    await stable();
+    expect(translate()?.classList).not.toContain('omnibox__translate--active');
   });
 
   it('should take a screenshot of the site on Ctrl+Shift+S, also while the site has focus', async () => {

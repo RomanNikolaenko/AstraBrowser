@@ -16,18 +16,37 @@
   <section class="translator__section" aria-labelledby="translator-page">
     <h3 class="translator__heading" id="translator-page">{{ 'Сторінка' | t }}</h3>
     @if (site(); as site) {
-      @if (translated()) {
+      @if (viaGoogle()) {
         <p class="translator__note">{{ 'Сторінку {0} перекладено через Google Перекладач.' | t: [site] }}</p>
         <div class="translator__actions">
-          <button class="translator__button" type="button" (click)="showOriginal()">{{ 'Показати оригінал' | t }}</button>
-          <button class="translator__button translator__button--primary" type="button" (click)="translatePage()">
-            {{ 'Перекласти знову' | t }}
-          </button>
+          <button class="translator__button" type="button" (click)="leaveGoogle()">{{ 'Показати оригінал' | t }}</button>
+        </div>
+      } @else if (translation(); as page) {
+        <p class="translator__note" role="status">
+          @switch (page.state) {
+            @case ('working') {
+              {{ 'Перекладаємо…' | t }}
+            }
+            @case ('translated') {
+              {{ 'Перекладено: {0}' | t: [direction()] }}
+            }
+            @case ('error') {
+              {{ 'Не вдалося перекласти сторінку. Перевірте з’єднання й спробуйте ще раз.' | t }}
+            }
+          }
+        </p>
+        <div class="translator__actions">
+          <button class="translator__button" type="button" (click)="showOriginal.emit()">{{ 'Показати оригінал' | t }}</button>
+          @if (page.state === 'error') {
+            <button class="translator__button translator__button--primary" type="button" (click)="translatePage.emit(language())">
+              {{ 'Перекласти знову' | t }}
+            </button>
+          }
         </div>
       } @else {
         <p class="translator__note">{{ site }}</p>
         <div class="translator__actions">
-          <button class="translator__button translator__button--primary" type="button" (click)="translatePage()">
+          <button class="translator__button translator__button--primary" type="button" (click)="translatePage.emit(language())">
             <app-icon class="translator__button-icon" icon="translate" />
             {{ 'Перекласти сторінку' | t }}
           </button>
@@ -58,5 +77,7 @@
     </div>
   </section>
 
-  <p class="translator__credit">{{ 'Переклад виконує Google Перекладач — сторінка відкривається через його сайт.' | t }}</p>
+  <p class="translator__credit">
+    {{ 'Перекладає Google: текст сторінки надсилається йому, лише коли ви просите переклад.' | t }}
+  </p>
 </app-popover>

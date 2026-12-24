@@ -154,7 +154,7 @@ export const PRIVACY: LegalDocument = {
           'Websites you open see your IP address and what you do on them, as with any browser. The browser asks them not to sell or share your data (the Global Privacy Control signal; turn it off in “Settings” → “Privacy”).',
           'Your search engine (Google, DuckDuckGo or Bing — whichever you choose) receives your searches and, if suggestions are on, what you type in the address bar (turn them off in “Settings” → “Search”).',
           'Microsoft Defender SmartScreen receives the addresses of sites and downloads to check them for phishing and malware (turn it off in “Settings” → “Privacy”).',
-          'Google Translate receives a page or text when you ask to translate it.',
+          'Google Translate receives a page or text when you ask to translate it; after that, also other pages of the same site in that tab until you press “Show original”.',
           'Your DNS over HTTPS provider sees the names of the sites you open if you chose one in the settings; by default, lookups go to your network’s DNS.',
           'The ad blocker and tracking protection download rule lists (EasyList, AdGuard, uBlock Origin and others), and the browser checks GitHub for updates. These requests contain none of your data except your IP address.',
         ],

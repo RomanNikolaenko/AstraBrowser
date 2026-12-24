@@ -45,6 +45,16 @@ export interface PageCrashedEvent {
 
 export type PageFailure = 'exited' | 'unresponsive' | 'browser';
 
+/** Як іде переклад сторінки на місці (server/src/page_translate.rs). */
+export interface PageTranslationEvent {
+  readonly label: string;
+  readonly state: 'working' | 'translated' | 'original' | 'error';
+  /** Мова перекладу. */
+  readonly language: string | null;
+  /** Мова оригіналу, яку визначив Google. */
+  readonly source: string | null;
+}
+
 /** Сайт закрив сам себе (window.close()); його webview уже знищено (server/src/page_events.rs). */
 export interface PageCloseRequestedEvent {
   readonly label: string;
@@ -247,6 +257,7 @@ interface PageEvents {
   'page://external': PageExternalEvent;
   'page://crashed': PageCrashedEvent;
   'page://close-requested': PageCloseRequestedEvent;
+  'page://translation': PageTranslationEvent;
   'page://permission': PagePermissionEvent;
   'page://context': PageContextEvent;
   'page://shortcut': PageShortcutEvent;
@@ -393,6 +404,11 @@ export class PageViews {
   /** Виділяє наступний (чи попередній) збіг на сторінці; true — якщо знайшовся. */
   find(label: string, query: string, backwards: boolean): Promise<boolean> {
     return commands.pageFind(label, query, backwards);
+  }
+
+  /** Перекладає сторінку на місці на мову `language`; null — повертає оригінал. */
+  async translate(label: string, language: string | null): Promise<void> {
+    await commands.pageTranslate(label, language);
   }
 
   async setMuted(label: string, muted: boolean): Promise<void> {

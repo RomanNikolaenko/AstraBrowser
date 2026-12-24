@@ -373,6 +373,9 @@ fn on_page_message(
       None
     }
     "translate" if message.get("token")?.as_str()? == token => crate::translate::on_page_message(app, label, message),
+    "page-translate" if message.get("token")?.as_str()? == token => {
+      crate::page_translate::on_page_message(app, ui, label, source, message)
+    }
     // Поля банківської картки — до cards.rs, решта автозаповнення (адреси, рух і клавіші списку) — до addresses.rs.
     "autofill" if message.get("form").and_then(serde_json::Value::as_str) == Some("card") => {
       crate::cards::on_page_message(app, ui, label, token, source, message)
@@ -497,7 +500,8 @@ pub async fn page_open(
     .initialization_script(new_tab_script(&page_token))
     .initialization_script(media_script(&page_token))
     .initialization_script(fullscreen_script(&page_token))
-    .initialization_script(crate::translate::page_script(&page_token));
+    .initialization_script(crate::translate::page_script(&page_token))
+    .initialization_script(crate::page_translate::page_script(&page_token));
   #[cfg(windows)]
   let builder = if crate::diagnostics::records(&label) {
     builder.initialization_script(crate::diagnostics::page_script(&page_token))
@@ -550,6 +554,7 @@ pub async fn page_open(
       new_tab_script(&page_token),
       media_script(&page_token),
       crate::translate::page_script(&page_token),
+      crate::page_translate::page_script(&page_token),
     ];
     if crate::diagnostics::records(&label) {
       scripts.push(crate::diagnostics::page_script(&page_token));
@@ -921,6 +926,7 @@ pub fn page_close(window: Window, scripts: State<'_, audio::RulesScripts>, label
   scripts.0.lock().map_err(|error| error.to_string())?.remove(&label);
   window.state::<crate::tracking::PageScripts>().0.lock().map_err(|error| error.to_string())?.remove(&label);
   LOCAL_PAGES.lock().map_err(|error| error.to_string())?.remove(&label);
+  crate::page_translate::forget(&label);
   let Some(webview) = window.get_webview(&label) else {
     return Ok(());
   };

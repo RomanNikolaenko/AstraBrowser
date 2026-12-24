@@ -927,6 +927,10 @@ export const EN: Readonly<Record<string, string>> = {
   Текст: 'Text',
   'Вставте чи введіть текст': 'Paste or type text',
   'Перекласти текст': 'Translate text',
-  'Переклад виконує Google Перекладач — сторінка відкривається через його сайт.':
-    'Translation is done by Google Translate — the page opens through its site.',
+  'Перекладаємо…': 'Translating…',
+  'Перекладено: {0}': 'Translated: {0}',
+  'Не вдалося перекласти сторінку. Перевірте з’єднання й спробуйте ще раз.':
+    'Couldn’t translate the page. Check your connection and try again.',
+  'Перекладає Google: текст сторінки надсилається йому, лише коли ви просите переклад.':
+    'Translated by Google: the page’s text is sent to it only when you ask for a translation.',
 };

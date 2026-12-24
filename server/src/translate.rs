@@ -10,14 +10,14 @@ use std::{sync::OnceLock, thread, time::Duration};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-const ENDPOINT: &str = "https://clients5.google.com/translate_a/t";
+pub(crate) const ENDPOINT: &str = "https://clients5.google.com/translate_a/t";
 /// Найдовший текст, який перекладаємо за раз.
 const MAX_TEXT: usize = 5000;
 const PAGE_SCRIPT: &str = include_str!("selection-translate.js");
 /// Мова оригіналу, яку Google визначає сам.
-const AUTO: &str = "auto";
+pub(crate) const AUTO: &str = "auto";
 
-fn agent() -> &'static ureq::Agent {
+pub(crate) fn agent() -> &'static ureq::Agent {
   static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
   AGENT.get_or_init(|| {
     ureq::Agent::config_builder()
@@ -32,7 +32,7 @@ fn agent() -> &'static ureq::Agent {
 }
 
 /// Код мови Google: uk, en, zh-CN… (і `auto`).
-fn is_language(code: &str) -> bool {
+pub(crate) fn is_language(code: &str) -> bool {
   (2..=10).contains(&code.len()) && code.chars().all(|char| char.is_ascii_alphanumeric() || char == '-')
 }
 

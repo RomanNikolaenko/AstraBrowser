@@ -18,7 +18,10 @@ export const TRANSLATE_LANGUAGES = [
 
 const PROXY = '.translate.goog';
 
-/** Сторінка вже відкрита через перекладач Google (адреса на *.translate.goog). */
+/**
+ * Сторінка відкрита через сайт Google Перекладача (адреса на *.translate.goog): так перекладав сам браузер до 0.1.38,
+ * тож така вкладка могла лишитися, і так перекладає пошук Google.
+ */
 export function isTranslated(url: string): boolean {
   try {
     return new URL(url).hostname.endsWith(PROXY);
@@ -53,12 +56,6 @@ export function originalUrl(url: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** Сторінка в перекладі Google на мову `language` (уже перекладена — заново, з її початкової адреси). */
-export function translatePageUrl(url: string, language: string): string {
-  const source = originalUrl(url) ?? url;
-  return `https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(language)}&hl=uk&u=${encodeURIComponent(source)}`;
 }
 
 /** Google Перекладач із текстом `text`. */

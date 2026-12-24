@@ -54,6 +54,7 @@ mod page_bridge;
 mod page_counters;
 #[cfg(windows)]
 mod page_events;
+mod page_translate;
 mod page_types;
 mod pages;
 mod passwords;
