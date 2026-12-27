@@ -1,17 +1,44 @@
 // Блокувальник реклами на сторінці (server/src/adblock.rs). Скрипт додається до кожного документа вкладки
 // ще до коду сайту: ховає рекламні блоки, виконує процедурні правила (`:has-text()`, `:upward()`, `:remove()`…)
 // і запускає скриптлети uBlock Origin. Працює лише в головному документі сайту, для якого зібраний.
-(host, selectors, procedural, runScriptlets) => {
+(host, selectors, procedural, runScriptlets, mark) => {
   if (window !== window.top || location.hostname !== host) {
     return;
   }
+  // Раз на документ: у новій вкладці WebView2 запускає і скрипт, доданий при створенні сторінки, і доданий на початку
+  // її першого переходу. Двічі запущені скриптлети заважають одні одним: латка uBlock для YouTube перезапускає відео, що
+  // застрягло, а дві латки перебивають перезапуски одна одної, доки не скінчаться спроби, — і плеєр показує помилку.
+  // Копії впізнають одна одну за подією з випадковою назвою (`mark`): змінну чи властивість побачив би й сайт.
+  if (!document.dispatchEvent(new Event(mark, { cancelable: true }))) {
+    return;
+  }
+  document.addEventListener(mark, (event) => event.preventDefault());
   // Власні копії — до того, як сайт чи скриптлети їх підмінять.
-  const { setTimeout, MutationObserver, CSSStyleSheet, XPathResult, getComputedStyle } = window;
+  const { setTimeout, setInterval, MutationObserver, CSSStyleSheet, XPathResult, getComputedStyle } = window;
 
   try {
     runScriptlets({});
   } catch {
     // Скриптлет, що впав, не заважає решті блокувальника.
+  }
+
+  // YouTube, що помітив блокувальник, часом не віддає відео, на яке перейшли всередині сайту, а після оновлення сторінки
+  // віддає. Тож помилка плеєра на доступному відео, яке ще не грало, — привід оновити сторінку замість користувача.
+  // Лише раз: документ, відкритий уже на цьому відео (і після такого оновлення), не оновлюється.
+  if (host === 'www.youtube.com') {
+    const video = () => (location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null);
+    let tried = video();
+    setInterval(() => {
+      const player = document.getElementById('movie_player');
+      const current = video();
+      if (!current || current === tried || !navigator.onLine || !player?.querySelector('.ytp-error')?.textContent.trim()) {
+        return;
+      }
+      if (player.getPlayerResponse?.()?.playabilityStatus?.status === 'OK' && !player.getCurrentTime?.()) {
+        tried = current;
+        location.reload();
+      }
+    }, 1000);
   }
 
   // Прості правила — одна таблиця стилів, якої немає в DOM, тож сайт її не прибере.

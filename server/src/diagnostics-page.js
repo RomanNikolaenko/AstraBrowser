@@ -34,6 +34,12 @@
   document.addEventListener('fullscreenchange', () => note(`повний екран ${!!document.fullscreenElement} y=${top()} ${size()}`), true);
   window.addEventListener('pageshow', (event) => event.persisted && note(`сторінка з кешу y=${top()}`), true);
   document.addEventListener('resume', () => note(`прокинулася y=${top()}`), true);
+  // Перехід без перезавантаження (YouTube, стрічки): прокрутка нагору після нього — від сайту, а не збій.
+  window.navigation?.addEventListener('currententrychange', (event) => {
+    if (event.navigationType === 'push' || event.navigationType === 'traverse') {
+      note(`перехід усередині сайту ${page()} y=${top()}`);
+    }
+  });
   let resized = 0;
   window.addEventListener('resize', () => {
     cancel(resized);
@@ -158,6 +164,17 @@
       });
     note(`ВІДЕО НЕ ВАНТАЖИТЬСЯ ${page()} ${describe(video)}`);
     note(`останні запити: ${recent.join(' | ') || 'немає'}`);
+    // Саме відео YouTube: серед останніх запитів його часто вже немає. Відповідь 0 — запит скасовано або він не дійшов.
+    const media = resources('resource')
+      .filter((entry) => entry.name.includes('.googlevideo.com/videoplayback'))
+      .slice(-5)
+      .map(
+        (entry) =>
+          `${Math.round((now() - entry.startTime) / 1000)} с тому:${entry.responseStatus}:${entry.encodedBodySize}б:${Math.round(entry.duration)}мс`
+      );
+    if (location.host === 'www.youtube.com') {
+      note(`запити відео: ${media.join(' | ') || 'немає'}`);
+    }
   }, CHECK_MS);
 
   // --- Помилки скриптів сторінки ---

@@ -18,7 +18,7 @@ use std::{
   path::{Path, PathBuf},
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, OnceLock, RwLock,
+    Arc, LazyLock, Mutex, OnceLock, RwLock,
   },
   thread,
   time::{Duration, SystemTime, UNIX_EPOCH},
@@ -92,8 +92,12 @@ pub(crate) const CONTENT_FILE: &str = "adblock-content-v1.json";
 /// Реліз uBlock Origin зі скриптлетами, якщо GitHub не скаже про новіший.
 const UBO_RELEASE: &str = "1.75.0";
 
-/// Скрипт сторінки: `(host, selectors, procedural, runScriptlets) => { … }`.
+/// Скрипт сторінки: `(host, selectors, procedural, runScriptlets, mark) => { … }`.
 const PAGE_SCRIPT: &str = include_str!("adblock-page.js");
+
+/// Мітка, за якою копії скрипта в одному документі впізнають одна одну. Своя в кожного запуску браузера: сайт не має
+/// знати, що шукати.
+static PAGE_MARK: LazyLock<String> = LazyLock::new(crate::passwords::new_token);
 
 #[derive(Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -215,11 +219,12 @@ impl AdBlock {
     }
     let selectors: Vec<&String> = resources.hide_selectors.iter().collect();
     Some(format!(
-      "({PAGE_SCRIPT})({}, {}, {}, (scriptletGlobals) => {{\n{}\n}});",
+      "({PAGE_SCRIPT})({}, {}, {}, (scriptletGlobals) => {{\n{}\n}}, {});",
       json(host),
       json(&selectors),
       json(&procedural),
       resources.injected_script,
+      json(PAGE_MARK.as_str()),
     ))
   }
 
@@ -1054,6 +1059,9 @@ async function trustedSetCookie(name = '') {
     assert!(script.contains("function setConstant("));
     assert!(script.contains("function safeSelf("));
     assert!(script.contains(r#"setConstant("ads", "false")"#));
+    // Мітка — однакова в усіх копіях скрипта цього запуску: за нею друга копія в документі нічого не робить.
+    let mark = format!("}}, {});", json(PAGE_MARK.as_str()));
+    assert!(script.ends_with(&mark) && adblock.page_script("https://example.org/").is_some_and(|other| other.ends_with(&mark)));
     assert!(adblock.page_script("https://example.com/").is_none());
 
     if let Ok(mut settings) = adblock.settings.write() {
