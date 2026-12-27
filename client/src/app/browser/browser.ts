@@ -99,6 +99,7 @@ import {
   TabPage,
   hostname,
   internalPageFor,
+  isEmbeddedImage,
   isOpenableUrl,
   isPageUrl,
   viewSourceUrl,
@@ -934,16 +935,19 @@ export class Browser {
     // Масштаб — лише один із кроків (ZOOM_LEVELS): збережене могли й зіпсувати.
     const zoom = typeof item.zoom === 'number' && isZoomLevel(item.zoom) && item.zoom !== DEFAULT_ZOOM;
     const kept = { ...(item.pinned ? { pinned: true } : {}), ...(zoom ? { zoom: item.zoom } : {}) };
-    if (item.page === 'web' && item.url && isOpenableUrl(item.url)) {
+    if (item.page === 'web' && item.url && (isOpenableUrl(item.url) || isEmbeddedImage(item.url))) {
       const label = this.newPageLabel({ id, page: 'web' });
       return { id, page: 'web', site: { ...emptySite(label, item.url), title: item.title ?? '', pending: true }, ...kept };
     }
     return item.page in TAB_PAGES ? { id, page: item.page as TabPage, ...kept } : null;
   }
 
-  /** Вкладка — у нове вікно (з меню вкладки чи перетягнута за межі вікна). Сайт у ньому відкриється наново. */
+  /**
+   * Вкладка — у нове вікно (з меню вкладки чи перетягнута за межі вікна). Сайт у ньому відкриється наново; картинка зі
+   * сторінки (data:, blob:) лишається тут: її адреса — сама картинка, і новому вікну її не передати.
+   */
   protected moveToNewWindow(tab: BrowserTab): void {
-    if (this.tabs().length < 2) {
+    if (this.tabs().length < 2 || (tab.site && isEmbeddedImage(tab.site.url))) {
       return;
     }
     if (tab.site) {
@@ -1582,7 +1586,7 @@ export class Browser {
   /** Код сторінки сайту (Ctrl+U) — у новій вкладці, як у Chrome. */
   protected viewSource(): void {
     const site = this.activeTab().site;
-    if (site && isPageUrl(site.url)) {
+    if (site && isPageUrl(site.url) && !isEmbeddedImage(site.url)) {
       this.openInNewTab(viewSourceUrl(site.url));
     }
   }
@@ -1861,11 +1865,12 @@ export class Browser {
   /**
    * Вкладки вікна зберігаються з кожною зміною. Закрите вікно, поки є інші, забувається; останнє — ні: це вихід
    * із браузера, і наступний запуск його продовжить. Перезапуск для DNS закриває вікна без цього запитання.
+   * Картинки зі сторінок (data:, blob:) не зберігаються: перші — це мегабайти в адресі, других уже не буде.
    */
   private keepSession(destroyRef: DestroyRef): void {
     const saved = computed<SavedSession>(
       () => {
-        const tabs = this.tabs();
+        const tabs = this.tabs().filter((tab) => !tab.site || !isEmbeddedImage(tab.site.url));
         return {
           tabs: tabs.map((tab) => this.savedTab(tab)),
           active: Math.max(
@@ -1918,7 +1923,8 @@ export class Browser {
       this.updateSite(tab.id, (site) => ({
         ...site,
         url: this.shownUrl(site, url),
-        loading,
+        // Картинка зі сторінки вже в пам'яті, а у фоні рушій скаже, що вона завантажилася, аж коли вкладку відкриють.
+        loading: loading && !isEmbeddedImage(url),
         // Нова сторінка — і заблоковані спливні вікна, і значок звуку попередньої вже не про неї.
         ...(loading ? { blockedPopups: [], audible: site.playing, mediaPlaying: false } : {}),
       }));
@@ -2163,7 +2169,7 @@ export class Browser {
         continue;
       }
       if (site.sleeping) {
-        if (now - seen >= UNLOAD_AFTER_MS && !tab.pinned && !site.muted) {
+        if (now - seen >= UNLOAD_AFTER_MS && !tab.pinned && !site.muted && !isEmbeddedImage(site.url)) {
           this.unloadTab(tab, site);
         }
         continue;
@@ -2186,7 +2192,8 @@ export class Browser {
    * Вкладку, що давно спить, вивантажуємо зовсім: її webview закривається разом із процесом сторінки (сплячий усе ще
    * тримає пам'ять), а вкладка лишається, як відновлена після перезапуску, — сайт завантажиться знову, щойно її
    * відкриють. Запис історії той самий: повторне завантаження не дублює його. Закріплені вкладки (пошта, месенджери) і
-   * вкладки з вимкненим звуком (новий webview був би зі звуком) не вивантажуються.
+   * вкладки з вимкненим звуком (новий webview був би зі звуком) не вивантажуються, як і картинки зі сторінок: сторінки,
+   * що створила blob:, може вже не бути.
    */
   private unloadTab(tab: BrowserTab, site: Site): void {
     this.lastSeen.delete(site.label);
@@ -2225,8 +2232,8 @@ export class Browser {
         return { ...site, canGoBack, canGoForward };
       }
       // У приватному вікні історія не ведеться; та сама адреса (оновлення, зміна лише історії) не дублює запис. Файлів
-      // комп'ютера в історії теж немає: вона синхронізується, а шляхам до файлів на сервері не місце.
-      if (this.windows.isPrivate || site.historyEntry?.url === url || url.startsWith('file:')) {
+      // комп'ютера й картинок зі сторінок в історії теж немає: вона синхронізується, а їм на сервері не місце.
+      if (this.windows.isPrivate || site.historyEntry?.url === url || url.startsWith('file:') || isEmbeddedImage(url)) {
         return { ...site, url, canGoBack, canGoForward };
       }
       const id = this.history.record(url, site.title || hostname(url));
@@ -2248,6 +2255,11 @@ export class Browser {
       return;
     }
 
+    // Назвою картинки зі сторінки рушій робить шматок її коду — лишаємо з нього тільки розмір: «Зображення (640×480)».
+    if (isEmbeddedImage(tab.site.url)) {
+      const size = /\d+\s*×\s*\d+/.exec(title)?.[0];
+      title = size ? `${hostname(tab.site.url)} (${size})` : '';
+    }
     if (tab.site.title !== title) {
       this.updateSite(tab.id, (site) => ({ ...site, title }));
     }

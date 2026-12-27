@@ -23,7 +23,7 @@ use webkit2gtk::{
 pub use crate::gtk_downloads::watch_downloads;
 pub use crate::gtk_permissions::{answer_permission, set_site_permission, site_permissions, watch_permissions};
 use crate::{
-  context_menu::{custom_items, ContextAction, MenuTarget},
+  context_menu::{custom_items, image_address, ContextAction, MenuTarget},
   page_types::{ClearKinds, Failure, ReloadMode, TabDirection},
 };
 
@@ -612,7 +612,7 @@ pub fn customize_context_menu(webview: &Webview, report: impl Fn(ContextAction) 
       let target = MenuTarget {
         page: web(view.uri()),
         link: if hit.context_is_link() { web(hit.link_uri()) } else { None },
-        image: if hit.context_is_image() { web(hit.image_uri()) } else { None },
+        image: hit.image_uri().filter(|_| hit.context_is_image()).and_then(|url| image_address(url.into())),
         selection: selection.filter(|text| (hit.context_is_selection() || hit.context_is_editable()) && !text.trim().is_empty()),
         editable: hit.context_is_editable(),
       };

@@ -3,6 +3,7 @@
 //! gtk_page::customize_context_menu.
 
 use serde::Serialize;
+use tauri::Url;
 
 /// Дія браузера з контекстного меню сайту — для інтерфейсу.
 #[derive(Clone, Serialize, PartialEq, Debug, specta::Type)]
@@ -21,6 +22,29 @@ pub struct MenuTarget {
   pub image: Option<String>,
   pub selection: Option<String>,
   pub editable: bool,
+}
+
+/// Картинка без адреси в інтернеті: вбудована в сторінку (data:image/…) чи створена її скриптом (blob:https://…).
+pub fn is_embedded_image(url: &Url) -> bool {
+  match url.scheme() {
+    "data" => url.path().get(..6).is_some_and(|kind| kind.eq_ignore_ascii_case("image/")),
+    "blob" => Url::parse(url.path()).is_ok_and(|inner| matches!(inner.scheme(), "http" | "https")),
+    _ => false,
+  }
+}
+
+/// Картинку, створену скриптом сторінки (blob:), в іншій вкладці показує лише WebView2: WebKitGTK лишає її порожньою.
+const BLOB_IMAGES: bool = cfg!(windows);
+
+/// Адреса картинки, яку можна відкрити вкладкою: з інтернету чи [`is_embedded_image`].
+pub fn image_address(address: String) -> Option<String> {
+  let url = Url::parse(&address).ok()?;
+  let opens = match url.scheme() {
+    "http" | "https" => true,
+    "blob" => BLOB_IMAGES && is_embedded_image(&url),
+    _ => is_embedded_image(&url),
+  };
+  opens.then_some(address)
 }
 
 /// Свої пункти меню: (дія, підпис, адреса чи текст для дії). Порожня дія — роздільник.
@@ -151,6 +175,17 @@ mod tests {
     }
     let link_on_page = MenuTarget { link: Some("https://example.com/a".into()), ..page };
     assert_eq!(actions(&link_on_page), ["open-link-tab", "open-link-window", "open-link-private"]);
+  }
+
+  #[test]
+  fn images_from_the_web_and_from_the_page_itself_can_be_opened() {
+    for address in ["https://example.com/cat.png", "data:image/png;base64,iVBORw0KGgo=", "data:IMAGE/svg+xml,%3Csvg%3E"] {
+      assert_eq!(image_address(address.into()).as_deref(), Some(address));
+    }
+    assert_eq!(image_address("blob:https://example.com/d404cc01-289b".into()).is_some(), BLOB_IMAGES);
+    for address in ["", "data:text/html,<script>1</script>", "data:,", "blob:null/1", "blob:file:///1", "file:///C:/cat.png"] {
+      assert_eq!(image_address(address.into()), None, "{address}");
+    }
   }
 
   #[test]

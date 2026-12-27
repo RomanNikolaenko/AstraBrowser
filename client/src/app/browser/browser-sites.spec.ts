@@ -742,6 +742,38 @@ describe('Browser with sites', () => {
     expect(pages.called('open').at(-1)?.[1]).toBe('https://translate.google.com/?sl=auto&tl=uk&text=hello&op=translate');
   });
 
+  it('should open an image of a site in a new tab and not keep an embedded one', async () => {
+    await typeInOmnibox('example.com');
+    await load(1, 'https://example.com/');
+    TestBed.inject(SettingsStore).switchToNewTab.set(true);
+    const openImage = async (url: string) => {
+      pages.emit('page://context', { label: label(1), action: 'open-image-tab', url });
+      await stable();
+    };
+
+    await openImage('https://example.com/cat.png');
+    expect(pages.called('open').at(-1)).toEqual([label(2), 'https://example.com/cat.png']);
+
+    const image = 'data:image/png;base64,iVBORw0KGgo=';
+    await openImage(image);
+    expect(pages.called('open').at(-1)).toEqual([label(3), image]);
+    expect(element.querySelector('.tab--active .tab__title')?.textContent?.trim()).toBe('Зображення');
+
+    // Ані в історії (вона синхронізується), ані серед вкладок наступного запуску.
+    pages.emit('page://navigation', { label: label(3), url: image, canGoBack: false, canGoForward: false });
+    await load(3, image);
+    pages.emit('page://title', { label: label(3), title: 'iVBORw0KGgo= (640×480)' });
+    await stable();
+    expect(element.querySelector('.tab--active .tab__title')?.textContent?.trim()).toBe('Зображення (640×480)');
+    expect(
+      TestBed.inject(HistoryStore)
+        .entries()
+        .map((entry) => entry.url)
+    ).not.toContain(image);
+    expect(localStorage.getItem('astra.session.web')).toContain('cat.png');
+    expect(localStorage.getItem('astra.session.web')).not.toContain('data:image');
+  });
+
   it('should open a local development server, show its source and its developer tools', async () => {
     await typeInOmnibox('localhost:4200');
     await load(1, 'http://localhost:4200/');

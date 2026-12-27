@@ -1,4 +1,4 @@
-import { formatSize, groupByDay, hostname, isOpenableUrl, matchesQuery } from './internal-pages';
+import { formatSize, groupByDay, hostname, isOpenableUrl, isPageUrl, matchesQuery } from './internal-pages';
 
 describe('internal page helpers', () => {
   it('should group items into today, yesterday and older dates', () => {
@@ -36,6 +36,15 @@ describe('internal page helpers', () => {
     expect(isOpenableUrl('file:///C:/secret.txt')).toBe(false);
     expect(isOpenableUrl('file:///C:/Windows/notepad.exe')).toBe(false);
     expect(isOpenableUrl('javascript:alert(1)')).toBe(false);
+  });
+
+  it('should show images embedded in a page without their long address', () => {
+    for (const url of ['data:image/png;base64,iVBORw0KGgo=', 'blob:https://example.com/d404cc01']) {
+      expect(isPageUrl(url)).toBe(true);
+      expect(isOpenableUrl(url)).toBe(false);
+      expect(hostname(url)).toBe('Зображення');
+    }
+    expect(isPageUrl('data:text/html,hi')).toBe(false);
   });
 
   it('should search case-insensitively across fields', () => {

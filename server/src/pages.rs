@@ -217,29 +217,34 @@ fn is_file(url: &Url) -> bool {
   url.scheme() == "file"
 }
 
-/// Адреса, яку показує вкладка: сайт, його код (view-source:https://…, Ctrl+U) чи файл комп'ютера (file:, лише у
-/// вкладках, де його відкрив сам користувач, — [`may_open`]).
+/// Адреса, яку відкриває лише сам користувач: файл комп'ютера чи картинка з меню сайту (data:, blob:).
+fn needs_user(url: &Url) -> bool {
+  is_file(url) || crate::context_menu::is_embedded_image(url)
+}
+
+/// Адреса, яку показує вкладка: сайт, його код (view-source:https://…, Ctrl+U) чи та, яку відкриває лише користувач
+/// ([`needs_user`], [`may_open`]).
 fn is_page_url(url: &Url) -> bool {
   is_web(url)
-    || is_file(url)
+    || needs_user(url)
     || url.as_str().strip_prefix("view-source:").and_then(|inner| Url::parse(inner).ok()).is_some_and(|inner| is_web(&inner))
 }
 
-/// Вкладки (мітки), у яких користувач сам відкрив файл комп'ютера: з Провідника, адресного рядка чи з минулого запуску.
-/// Лише в них можна переходити між файлами й відкривати файли новими вкладками; сайт до файлів комп'ютера не дістанеться
-/// ні переходом, ні новим вікном.
-static LOCAL_PAGES: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+/// Вкладки (мітки), у яких користувач сам відкрив таку адресу ([`needs_user`]), і її схема: файл — з Провідника,
+/// адресного рядка чи з минулого запуску, картинку — з меню сайту. Лише в них можна переходити між файлами й відкривати
+/// файли новими вкладками; сайт до файлів комп'ютера не дістанеться ні переходом, ні новим вікном.
+static USER_PAGES: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
 
-/// Чи може вкладка `label` відкрити `url`: сайти — будь-яка, файли комп'ютера — лише та, де їх відкрив користувач.
+/// Чи може вкладка `label` відкрити `url`: сайти — будь-яка, решту — лише та, де таке відкрив користувач.
 fn may_open(label: &str, url: &Url) -> bool {
-  !is_file(url) || LOCAL_PAGES.lock().is_ok_and(|pages| pages.contains(label))
+  !needs_user(url) || USER_PAGES.lock().is_ok_and(|pages| pages.contains(&(label.to_string(), url.scheme().to_string())))
 }
 
-/// Користувач сам відкриває `url` у вкладці `label` (page_open, page_navigate): файлові — дозвіл на файли.
-fn allow_local(label: &str, url: &Url) {
-  if is_file(url) {
-    if let Ok(mut pages) = LOCAL_PAGES.lock() {
-      pages.insert(label.to_string());
+/// Користувач сам відкриває `url` у вкладці `label` (page_open, page_navigate) — дозвіл на такі адреси в ній.
+fn allow_by_user(label: &str, url: &Url) {
+  if needs_user(url) {
+    if let Ok(mut pages) = USER_PAGES.lock() {
+      pages.insert((label.to_string(), url.scheme().to_string()));
     }
   }
 }
@@ -288,8 +293,8 @@ pub fn forget_window(window: &Window) {
   if let Ok(mut scripts) = app.state::<crate::tracking::PageScripts>().0.lock() {
     scripts.retain(|label, _| open(label));
   }
-  if let Ok(mut pages) = LOCAL_PAGES.lock() {
-    pages.retain(|label| open(label));
+  if let Ok(mut pages) = USER_PAGES.lock() {
+    pages.retain(|(label, _)| open(label));
   }
   app.state::<crate::tracking::Tracking>().forget(window.label());
 }
@@ -418,7 +423,7 @@ pub async fn page_open(
     return Err(format!("Page label must start with {PAGE_PREFIX}"));
   }
   let url = web_url(&url)?;
-  allow_local(&label, &url);
+  allow_by_user(&label, &url);
   let ui = window.label().to_string();
   let app = window.app_handle().clone();
   // Захист від стеження вікна: мітки стеження (fbclid, gclid…) прибираються з адреси ще до відкриття.
@@ -432,6 +437,17 @@ pub async fn page_open(
   // Токен скриптів цієї сторінки (паролі, адреси, масштаб коліщатком, переклад виділеного): повідомлення без нього
   // не приймаються, тож скрипти самого сайту не можуть ні просити паролів, ні крутити масштаб, ні перекладати.
   let page_token = crate::passwords::new_token();
+
+  // Картинку зі сторінки (data:) Tauri як першу адресу не приймає (а з webview-data-url переробив би її на HTML), тож
+  // webview створюється порожнім і переходить на неї, коли вже все готове.
+  let (url, image) = match url.scheme() {
+    "data" => (Url::parse("about:blank").map_err(|error| error.to_string())?, Some(url)),
+    _ => (url, None),
+  };
+
+  // Картинка data:, на яку перейшла вкладка: WebView2 замість її адреси віддає порожню й про завантаження не повідомляє.
+  #[cfg(windows)]
+  let shown_image = std::sync::Arc::new(Mutex::new(String::new()));
 
   let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
     .additional_browser_args(crate::BROWSER_ARGS)
@@ -449,8 +465,17 @@ pub async fn page_open(
     // користувач.
     .on_navigation({
       let (app, ui, label) = (app.clone(), ui.clone(), label.clone());
+      #[cfg(windows)]
+      let shown_image = shown_image.clone();
       move |url| {
         if is_page_url(url) && may_open(&label, url) {
+          #[cfg(windows)]
+          if url.scheme() == "data" {
+            if let Ok(mut image) = shown_image.lock() {
+              *image = url.to_string();
+            }
+            return true;
+          }
           // У Windows «завантаження почалося» (on_page_load) приходить лише з першими байтами відповіді (ContentLoading),
           // і поки сервер думає, не видно, що щось відбувається. Тож уже тут — як у Chrome: значок завантаження й «Стоп».
           // Кожен такий перехід WebView2 завершує NavigationCompleted (і скасований теж), а з ним — on_page_load.
@@ -676,7 +701,16 @@ pub async fn page_open(
   // Адреса й історія вкладки — від самого WebView2, разом зі змінами адреси без перезавантаження.
   engine::watch_navigation(&webview, {
     let (app, ui, label) = (app.clone(), ui.clone(), label.clone());
-    move |url, can_go_back, can_go_forward| {
+    move |url: String, can_go_back, can_go_forward| {
+      #[cfg(windows)]
+      let url = match shown_image.lock() {
+        Ok(image) if url.is_empty() && !image.is_empty() => {
+          let event = LoadEvent { label: label.clone(), url: image.clone(), loading: false };
+          let _ = app.emit_to(&ui, "page://load", event);
+          image.clone()
+        }
+        _ => url,
+      };
       let event = NavigationEvent { label: label.clone(), url, can_go_back, can_go_forward };
       let _ = app.emit_to(&ui, "page://navigation", event);
     }
@@ -778,6 +812,9 @@ pub async fn page_open(
   )
   .map_err(|error| error.to_string())?;
 
+  if let Some(image) = image {
+    webview.navigate(image).map_err(|error| error.to_string())?;
+  }
   Ok(())
 }
 
@@ -785,7 +822,7 @@ pub async fn page_open(
 pub fn page_navigate(window: Window, label: String, url: String) -> Result<(), String> {
   let webview = page(&window, &label)?;
   let url = web_url(&url)?;
-  allow_local(&label, &url);
+  allow_by_user(&label, &url);
   webview.navigate(url).map_err(|error| error.to_string())
 }
 
@@ -911,7 +948,7 @@ pub fn page_open_devtools(window: Window, label: String) -> Result<(), String> {
 pub fn page_close(window: Window, scripts: State<'_, audio::RulesScripts>, label: String) -> Result<(), String> {
   scripts.0.lock().map_err(|error| error.to_string())?.remove(&label);
   window.state::<crate::tracking::PageScripts>().0.lock().map_err(|error| error.to_string())?.remove(&label);
-  LOCAL_PAGES.lock().map_err(|error| error.to_string())?.remove(&label);
+  USER_PAGES.lock().map_err(|error| error.to_string())?.retain(|(page, _)| *page != label);
   crate::page_translate::forget(&label);
   let Some(webview) = window.get_webview(&label) else {
     return Ok(());
@@ -1161,11 +1198,25 @@ mod tests {
     assert!(!may_open("page-web-1", &file));
     assert!(may_open("page-web-1", &url("https://example.com/")));
     // Файл, відкритий користувачем, — і переходи між файлами в цій вкладці.
-    allow_local("page-web-2", &file);
+    allow_by_user("page-web-2", &file);
     assert!(may_open("page-web-2", &url("file:///C:/Users/me/other.html")));
     assert!(!may_open("page-web-1", &file));
     // Сайт, відкритий користувачем, дозволу на файли не дає.
-    allow_local("page-web-3", &url("https://example.com/"));
+    allow_by_user("page-web-3", &url("https://example.com/"));
     assert!(!may_open("page-web-3", &file));
+  }
+
+  #[test]
+  fn only_the_user_opens_images_embedded_in_a_page() {
+    let url = |raw: &str| Url::parse(raw).unwrap();
+    let image = url("data:image/svg+xml,%3Csvg%3E");
+    assert!(is_page_url(&image));
+    assert!(!is_page_url(&url("data:text/html,hi")));
+    assert!(!may_open("page-img-1", &image));
+    // «Відкрити зображення в новій вкладці» — дозвіл лише на такі картинки, а не на файли комп'ютера.
+    allow_by_user("page-img-2", &image);
+    assert!(may_open("page-img-2", &image));
+    assert!(!may_open("page-img-2", &url("file:///C:/Users/me/page.html")));
+    assert!(!may_open("page-img-2", &url("blob:https://example.com/1")));
   }
 }

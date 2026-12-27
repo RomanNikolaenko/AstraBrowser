@@ -21,7 +21,7 @@ use webview2_com::{
 use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
 use crate::{
-  context_menu::{custom_items, ContextAction, MenuTarget},
+  context_menu::{custom_items, image_address, ContextAction, MenuTarget},
   page_types::{Failure, PermissionRequest, PermissionState},
   webview2::{core, profile, Reply},
 };
@@ -376,12 +376,10 @@ pub fn customize_context_menu(webview: &Webview, report: impl Fn(ContextAction) 
 }
 
 fn read_target(target: &ICoreWebView2ContextMenuTarget) -> windows_core::Result<MenuTarget> {
-  let (mut has_link, mut has_source, mut has_selection, mut editable) =
-    (BOOL::default(), BOOL::default(), BOOL::default(), BOOL::default());
+  let (mut has_link, mut has_selection, mut editable) = (BOOL::default(), BOOL::default(), BOOL::default());
   let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
   unsafe {
     target.HasLinkUri(&mut has_link)?;
-    target.HasSourceUri(&mut has_source)?;
     target.HasSelection(&mut has_selection)?;
     target.IsEditable(&mut editable)?;
     target.Kind(&mut kind)?;
@@ -396,8 +394,9 @@ fn read_target(target: &ICoreWebView2ContextMenuTarget) -> windows_core::Result<
   Ok(MenuTarget {
     page: web(text(ICoreWebView2ContextMenuTarget::PageUri)?),
     link: if has_link.as_bool() { web(text(ICoreWebView2ContextMenuTarget::LinkUri)?) } else { None },
-    image: if has_source.as_bool() && kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
-      web(text(ICoreWebView2ContextMenuTarget::SourceUri)?)
+    // HasSourceUri не питаємо: WebView2 159 каже «ні» і там, де SourceUri адресу картинки віддає.
+    image: if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
+      text(ICoreWebView2ContextMenuTarget::SourceUri).ok().and_then(image_address)
     } else {
       None
     },

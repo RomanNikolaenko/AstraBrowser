@@ -102,8 +102,16 @@ export function formatSize(bytes: number): string {
   return `${formatNumber(value, { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
+/** Картинка без адреси в інтернеті: вбудована в сторінку (data:) чи створена її скриптом (blob:). */
+export function isEmbeddedImage(url: string): boolean {
+  return /^(?:data:image\/|blob:https?:)/i.test(url);
+}
+
 /** Сайт адреси без www.; у файла комп'ютера — назва файла. */
 export function hostname(url: string): string {
+  if (isEmbeddedImage(url)) {
+    return translate('Зображення');
+  }
   try {
     const parsed = new URL(url.replace(/^view-source:/i, ''));
     if (parsed.protocol === 'file:') {
@@ -115,9 +123,9 @@ export function hostname(url: string): string {
   }
 }
 
-/** Адреса вкладки сайту: сам сайт (http, https), його код (view-source:…, Ctrl+U) чи файл комп'ютера (file:). */
+/** Адреса вкладки сайту: сам сайт (http, https), його код (view-source:…, Ctrl+U), файл комп'ютера (file:) чи картинка. */
 export function isPageUrl(url: string): boolean {
-  return /^(?:(?:view-source:)?https?:|file:)/i.test(url);
+  return /^(?:(?:view-source:)?https?:|file:)/i.test(url) || isEmbeddedImage(url);
 }
 
 /** Файли комп'ютера, які браузер показує сам: сторінки, SVG, PDF (як FILE_TYPES у server/src/launch.rs). */

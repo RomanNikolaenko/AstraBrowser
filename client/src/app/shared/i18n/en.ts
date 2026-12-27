@@ -772,6 +772,7 @@ export const EN: Readonly<Record<string, string>> = {
     'A photo or picture from your computer — it’s resized and stored in the browser',
   Прибрати: 'Remove',
   'Вибрати…': 'Choose…',
+  Зображення: 'Image',
   'Зображення для фону нової вкладки': 'New tab background image',
   'Як у системі': 'System default',
   Світла: 'Light',
