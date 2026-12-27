@@ -4,18 +4,18 @@ version = "0.1.0"
 description = "Astra Browser desktop application"
 authors = ["Astra Browser"]
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.101"
 
 [build-dependencies]
-tauri-build = { version = "2.7.1", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.12.1", features = ["unstable", "specta", "devtools"] }
-tokio = { version = "1.54.1", features = ["time"] }
+tauri = { version = "2.13.1", features = ["unstable", "specta", "devtools"] }
+tokio = { version = "1.55", features = ["time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # content-blocking — правила у форматі блокувальників Safari для WebKit у Linux (adblock.rs).
-adblock = { version = "0.13.3", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling"] }
+adblock = { version = "0.14", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling"] }
 ureq = "3"
 base64 = "0.23"
 regex = "1"
@@ -32,9 +32,9 @@ log = "0.4"
 aes-gcm = "0.11"
 hmac = "0.13"
 sha2 = "0.11"
-specta = { version = "=2.0.0-rc.28", features = ["derive", "serde_json"] }
-specta-typescript = "=0.0.15"
-tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive", "serde_json1"] }
+specta-typescript = "=0.0.16"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 
 [dev-dependencies]
 # Перевірка, що PBKDF2 Windows рахує так само, як незалежна реалізація.
@@ -49,7 +49,7 @@ windows-core = "0.62"
 # Дочекатися відповіді Windows Hello (hello.rs) — та сама версія, що й у windows.
 windows-future = "0.3"
 # «Зберегти як» для завантаження — у головному потоці (downloads.rs); та сама версія й можливості, що в плагіні діалогів.
-rfd = { version = "0.17", default-features = false, features = ["common-controls-v6"] }
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 
 # Linux: PBKDF2 і випадкові числа — без CNG Windows, а ключ, яким шифруються дані на диску, — у сховищі
 # секретів системи (secure.rs).
@@ -60,19 +60,21 @@ getrandom = "0.4"
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 # Сайти під інтерфейсом у вікні (gtk_layers.rs) — ті самі версії, що й у Tauri/wry.
-gtk = "0.18"
+gtk = "0.19"
 # v2_40 — скрипти й повідомлення сторінки в окремому світі (gtk_page.rs); стільки ж вимагає й wry.
-webkit2gtk = { version = "2.0", features = ["v2_40"] }
-javascriptcore-rs = "1.1"
+webkit2gtk = { version = "3", features = ["v2_40"] }
+javascriptcore-rs = "2"
 # Фільтри вмісту WebKit (gtk_adblock.rs): їх обгортка webkit2gtk не описує.
-webkit2gtk-sys = "2.0"
+webkit2gtk-sys = "3"
 # Функції WebKit новіші за обгортку — пошуком у вже завантажених бібліотеках (gtk_page::features).
 libc = "0.2"
 # Знімок сторінки (gtk_page::screenshot) — у PNG.
 png = "0.18"
-glib-sys = "0.18"
-gio-sys = "0.18"
-gobject-sys = "0.18"
+glib-sys = "0.22"
+gio-sys = "0.22"
+# DesktopAppInfo (default_browser.rs): з gio 0.22 — в окремому пакеті.
+gio-unix = "0.22"
+gobject-sys = "0.22"
 
 # Рушій блокувальника реклами розбирає десятки тисяч правил — і в debug-збірці його варто оптимізувати.
 [profile.dev.package.adblock]

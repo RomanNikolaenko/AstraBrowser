@@ -3,283 +3,313 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
 	/**
-	 *  Відкриває сайт у новому webview. Async, бо на Windows створення webview з синхронної команди блокує головний потік.
-	 *  `background` — вкладка відкривається у фоні: webview прихований і не забирає фокус.
-	 *  `autoplay` — правила автовідтворення сайтів (audio.rs).
+	 * Відкриває сайт у новому webview. Async, бо на Windows створення webview з синхронної команди блокує головний потік.
+	 * `background` — вкладка відкривається у фоні: webview прихований і не забирає фокус.
+	 * `autoplay` — правила автовідтворення сайтів (audio.rs).
 	 */
-	pageOpen: (label: string, url: string, bounds: Bounds, background: boolean, autoplay: AutoplayRules, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_open", { label, url, bounds, background, autoplay }, options),
+	pageOpen: (label: string, url: string, bounds: Bounds, background: boolean, autoplay: AutoplayRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_open", { label, url, bounds, background, autoplay }, options),
 	pageNavigate: (label: string, url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_navigate", { label, url }, options),
-	/**  Крок по історії сторінки: -1 — назад, 1 — вперед. */
+	/** Крок по історії сторінки: -1 — назад, 1 — вперед. */
 	pageGo: (label: string, step: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_go", { label, step }, options),
 	pageReload: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_reload", { label }, options),
-	/**  Кнопка «Стоп» замість «Оновити», поки сторінка вантажиться. */
+	/** Кнопка «Стоп» замість «Оновити», поки сторінка вантажиться. */
 	pageStop: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_stop", { label }, options),
 	pageSetBounds: (label: string, bounds: Bounds, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_bounds", { label, bounds }, options),
 	pageSetVisible: (label: string, visible: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_visible", { label, visible }, options),
 	pageSetZoom: (label: string, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_zoom", { label, scale }, options),
 	/**
-	 *  Фокус — у сайт. З `tab` — так, ніби до нього дійшли клавішею Tab з інтерфейсу: на перший елемент сторінки
-	 *  (`Forward`) чи останній (`Backward`), як у Chrome, а не туди, де фокус був раніше.
+	 * Фокус — у сайт. З `tab` — так, ніби до нього дійшли клавішею Tab з інтерфейсу: на перший елемент сторінки
+	 * (`Forward`) чи останній (`Backward`), як у Chrome, а не туди, де фокус був раніше.
 	 */
 	pageFocus: (label: string, tab: TabDirection | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_focus", { label, tab }, options),
 	pagePrint: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_print", { label }, options),
-	/**  Інструменти розробника сайту (DevTools WebView2) — окремим вікном. */
+	/** Інструменти розробника сайту (DevTools WebView2) — окремим вікном. */
 	pageOpenDevtools: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_open_devtools", { label }, options),
 	pageClose: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_close", { label }, options),
 	/**
-	 *  Пошук тексту на сторінці через window.find: виділяє наступний (чи попередній) збіг і каже, чи він знайшовся.
-	 *  Скрипт через WebView2 дає сторінці «активацію користувача»; тут це прийнятно — пошук запускає сам користувач.
+	 * Пошук тексту на сторінці через window.find: виділяє наступний (чи попередній) збіг і каже, чи він знайшовся.
+	 * Скрипт через WebView2 дає сторінці «активацію користувача»; тут це прийнятно — пошук запускає сам користувач.
 	 */
 	pageFind: (label: string, query: string, backwards: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_find", { label, query, backwards }, options),
-	/**  Перекладає сторінку на мову `language`, а без неї — повертає оригінал. */
+	/** Перекладає сторінку на мову `language`, а без неї — повертає оригінал. */
 	pageTranslate: (label: string, language: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_translate", { label, language }, options),
-	adblockStatus: (options?: InvokeOptions) => __TAURI_INVOKE<Status>("adblock_status", undefined, options),
-	/**  Вмикає чи вимикає блокування на всіх сайтах; відкриті сторінки побачать зміну після перезавантаження. */
+	adblockStatus: (options?: InvokeOptions) => __TAURI_INVOKE<Status_Serialize>("adblock_status", undefined, options),
+	/** Вмикає чи вимикає блокування на всіх сайтах; відкриті сторінки побачать зміну після перезавантаження. */
 	adblockSetEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("adblock_set_enabled", { enabled }, options),
 	/**
-	 *  Вимикає блокування на сайті `site` (хост сторінки) і його піддоменах або знову вмикає —
-	 *  тоді прибираються й винятки для ширших доменів, що його накривають (example.com для news.example.com).
+	 * Вимикає блокування на сайті `site` (хост сторінки) і його піддоменах або знову вмикає —
+	 * тоді прибираються й винятки для ширших доменів, що його накривають (example.com для news.example.com).
 	 */
 	adblockSetSiteEnabled: (site: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("adblock_set_site_enabled", { site, enabled }, options),
-	/**  Оновлює списки зараз, не чекаючи чотирьох днів. */
+	/** Оновлює списки зараз, не чекаючи чотирьох днів. */
 	adblockUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("adblock_update", undefined, options),
-	/**  Підказки для `query` від пошукової системи `engine` (google, duckduckgo, bing); без мережі — порожньо. */
+	/** Підказки для `query` від пошукової системи `engine` (google, duckduckgo, bing); без мережі — порожньо. */
 	searchSuggestions: (engine: string, query: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("search_suggestions", { engine, query }, options),
 	downloadsSettings: (options?: InvokeOptions) => __TAURI_INVOKE<DownloadSettings>("downloads_settings", undefined, options),
-	/**  Вибір своєї теки для завантажень (вікно вибору теки Windows). */
+	/** Вибір своєї теки для завантажень (вікно вибору теки Windows). */
 	downloadsChooseFolder: (options?: InvokeOptions) => __TAURI_INVOKE<DownloadSettings>("downloads_choose_folder", undefined, options),
-	/**  Знову «Завантаження» Windows. */
+	/** Знову «Завантаження» Windows. */
 	downloadsResetFolder: (options?: InvokeOptions) => __TAURI_INVOKE<DownloadSettings>("downloads_reset_folder", undefined, options),
 	downloadsSetAsk: (ask: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DownloadSettings>("downloads_set_ask", { ask }, options),
-	/**  Відкриває теку завантажень у Провіднику. */
+	/** Відкриває теку завантажень у Провіднику. */
 	downloadsOpenFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("downloads_open_folder", undefined, options),
-	/**  Відповідь на «куди зберегти»: зберегти туди, куди вибрали, чи скасувати завантаження (None). */
+	/** Відповідь на «куди зберегти»: зберегти туди, куди вибрали, чи скасувати завантаження (None). */
 	downloadResolve: (id: number, target: SaveTarget | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_resolve", { id, target }, options),
-	/**  Чи є вже в теці `folder` файл `file_name` — для вікна «куди зберегти», коли файлу дали іншу назву. */
+	/** Чи є вже в теці `folder` файл `file_name` — для вікна «куди зберегти», коли файлу дали іншу назву. */
 	downloadsFileExists: (folder: string, fileName: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("downloads_file_exists", { folder, fileName }, options),
 	/**
-	 *  Вікно «Зберегти як» системи лише для одного завантаження: у ньому видно файли теки, можна дати свою назву чи
-	 *  вибрати наявний файл, щоб замінити його (заміну система підтверджує сама). Налаштування не змінюються.
+	 * Вікно «Зберегти як» системи лише для одного завантаження: у ньому видно файли теки, можна дати свою назву чи
+	 * вибрати наявний файл, щоб замінити його (заміну система підтверджує сама). Налаштування не змінюються.
 	 */
 	downloadsSaveAs: (folder: string, fileName: string, options?: InvokeOptions) => __TAURI_INVOKE<SavePath | null>("downloads_save_as", { folder, fileName }, options),
 	downloadCancel: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_cancel", { id }, options),
-	/**  Відкриває файл програмою, що стоїть для нього в системі (як подвійний клік у Провіднику). */
+	/** Відкриває файл програмою, що стоїть для нього в системі (як подвійний клік у Провіднику). */
 	downloadOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_open", { path }, options),
-	/**  Показує файл виділеним у його теці; якщо файла вже немає — просто теку. */
+	/** Показує файл виділеним у його теці; якщо файла вже немає — просто теку. */
 	downloadShow: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_show", { path }, options),
-	authState: (options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_state", undefined, options),
-	authSignIn: (email: string, password: string, remember: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_sign_in", { email, password, remember }, options),
-	authSignUp: (name: string, email: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<SignUpResult>("auth_sign_up", { name, email, password }, options),
-	/**  Код із листа «Підтвердіть пошту» — і вхід. */
-	authVerify: (email: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_verify", { email, code }, options),
-	/**  Новий лист із кодом підтвердження пошти. */
+	authState: (options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_state", undefined, options),
+	authSignIn: (email: string, password: string, remember: boolean, options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_sign_in", { email, password, remember }, options),
+	authSignUp: (name: string, email: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<SignUpResult_Serialize>("auth_sign_up", { name, email, password }, options),
+	/** Код із листа «Підтвердіть пошту» — і вхід. */
+	authVerify: (email: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_verify", { email, code }, options),
+	/** Новий лист із кодом підтвердження пошти. */
 	authResend: (email: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("auth_resend", { email }, options),
-	/**  Лист із кодом відновлення пароля. Supabase відповідає однаково, є така пошта чи ні. */
+	/** Лист із кодом відновлення пароля. Supabase відповідає однаково, є така пошта чи ні. */
 	authRecover: (email: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("auth_recover", { email }, options),
 	/**
-	 *  Код відновлення й новий пароль — і вхід. Якщо пароль не прийняли (наприклад, заслабкий), код уже використано,
-	 *  тож його сеанс чекає наступної спроби з тією самою поштою.
+	 * Код відновлення й новий пароль — і вхід. Якщо пароль не прийняли (наприклад, заслабкий), код уже використано,
+	 * тож його сеанс чекає наступної спроби з тією самою поштою.
 	 */
-	authResetPassword: (email: string, code: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_reset_password", { email, code, password }, options),
-	/**  Новий пароль для того, хто вже ввійшов. Ключ синхронізації теж новий: паролі сайтів перешифруються ним. */
+	authResetPassword: (email: string, code: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_reset_password", { email, code, password }, options),
+	/** Новий пароль для того, хто вже ввійшов. Ключ синхронізації теж новий: паролі сайтів перешифруються ним. */
 	authSetPassword: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("auth_set_password", { password }, options),
 	/**
-	 *  Нова пошта облікового запису: Supabase надсилає на неї лист із кодом, а з «Secure email change» — ще й на
-	 *  поточну. Пошта зміниться, коли коди введуть (auth_confirm_email_change). Повторний виклик — нові листи (і коди).
+	 * Нова пошта облікового запису: Supabase надсилає на неї лист із кодом, а з «Secure email change» — ще й на
+	 * поточну. Пошта зміниться, коли коди введуть (auth_confirm_email_change). Повторний виклик — нові листи (і коди).
 	 */
 	authChangeEmail: (email: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("auth_change_email", { email }, options),
 	/**
-	 *  Код із листа про зміну пошти на `email`. Код міг прийти на нову пошту чи (з «Secure email change») на поточну —
-	 *  пробуємо обидві. Якщо Supabase чекає ще й другий код, `waiting` — адреса, на яку він прийшов.
+	 * Код із листа про зміну пошти на `email`. Код міг прийти на нову пошту чи (з «Secure email change») на поточну —
+	 * пробуємо обидві. Якщо Supabase чекає ще й другий код, `waiting` — адреса, на яку він прийшов.
 	 */
-	authConfirmEmailChange: (email: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<EmailChange>("auth_confirm_email_change", { email, code }, options),
+	authConfirmEmailChange: (email: string, code: string, options?: InvokeOptions) => __TAURI_INVOKE<EmailChange_Serialize>("auth_confirm_email_change", { email, code }, options),
 	/**
-	 *  Видаляє обліковий запис назавжди — разом з усіма його синхронізованими даними на сервері. Пароль — підтвердження:
-	 *  з ним щойно входимо, а функція бази видаляє лише того, хто ввів пароль кілька хвилин тому (supabase/account.sql).
-	 *  Сеанс лишається, поки інтерфейс не прибере дані облікового запису на цьому комп'ютері й не вийде (auth_sign_out),
-	 *  але запитів від імені видаленого облікового запису вже немає.
+	 * Видаляє обліковий запис назавжди — разом з усіма його синхронізованими даними на сервері. Пароль — підтвердження:
+	 * з ним щойно входимо, а функція бази видаляє лише того, хто ввів пароль кілька хвилин тому (supabase/account.sql).
+	 * Сеанс лишається, поки інтерфейс не прибере дані облікового запису на цьому комп'ютері й не вийде (auth_sign_out),
+	 * але запитів від імені видаленого облікового запису вже немає.
 	 */
 	authDeleteAccount: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("auth_delete_account", { password }, options),
 	/**
-	 *  Вихід: сеанс забувається одразу, а Supabase повідомляємо, як вийде (без інтернету — ні). Після видалення
-	 *  облікового запису повідомляти нема кому — натомість прибираємо його теки на цьому комп'ютері.
+	 * Вихід: сеанс забувається одразу, а Supabase повідомляємо, як вийде (без інтернету — ні). Після видалення
+	 * облікового запису повідомляти нема кому — натомість прибираємо його теки на цьому комп'ютері.
 	 */
 	authSignOut: (options?: InvokeOptions) => __TAURI_INVOKE<null>("auth_sign_out", undefined, options),
 	/**
-	 *  Пароль облікового запису ще раз — щоб отримати ключ синхронізації паролів (сеанс давніший за синхронізацію
-	 *  чи пароль змінили на іншому комп'ютері).
+	 * Пароль облікового запису ще раз — щоб отримати ключ синхронізації паролів (сеанс давніший за синхронізацію
+	 * чи пароль змінили на іншому комп'ютері).
 	 */
-	authUnlockSync: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_unlock_sync", { password }, options),
-	/**  Нове ім'я — в обліковий запис Supabase (user_metadata.name), звідки його візьмуть інші комп'ютери. */
-	authUpdateName: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_update_name", { name }, options),
-	/**  Свіжі дані облікового запису з сервера (ім'я могли змінити на іншому комп'ютері). */
-	authReloadUser: (options?: InvokeOptions) => __TAURI_INVOKE<AuthState>("auth_reload_user", undefined, options),
+	authUnlockSync: (password: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_unlock_sync", { password }, options),
+	/** Нове ім'я — в обліковий запис Supabase (user_metadata.name), звідки його візьмуть інші комп'ютери. */
+	authUpdateName: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_update_name", { name }, options),
+	/** Свіжі дані облікового запису з сервера (ім'я могли змінити на іншому комп'ютері). */
+	authReloadUser: (options?: InvokeOptions) => __TAURI_INVOKE<AuthState_Serialize>("auth_reload_user", undefined, options),
 	/**
-	 *  Записи з номером ревізії, більшим за `after`, — за порядком ревізій, не більше сторінки. `collection` — лише
-	 *  записи цієї колекції (наприклад, паролі наново після зміни пароля облікового запису).
+	 * Записи з номером ревізії, більшим за `after`, — за порядком ревізій, не більше сторінки. `collection` — лише
+	 * записи цієї колекції (наприклад, паролі наново після зміни пароля облікового запису).
 	 */
-	syncPull: (after: number, collection: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SyncRow[]>("sync_pull", { after, collection }, options),
-	/**  Змінені записи на сервер. Повертає ті, що сервер відхилив, бо в нього новіші, — з його версією. */
-	syncPush: (items: SyncRow[], options?: InvokeOptions) => __TAURI_INVOKE<SyncRow[]>("sync_push", { items }, options),
-	/**  Усі паролі облікового запису, зашифровані для синхронізації (і список «ніколи не зберігати» — записом `never`). */
-	passwordsSyncItems: (options?: InvokeOptions) => __TAURI_INVOKE<SyncItems>("passwords_sync_items", undefined, options),
-	/**  Метадані ключа для початку проходу синхронізації — без читання й шифрування всіх сховищ. */
-	passwordsSyncKey: (options?: InvokeOptions) => __TAURI_INVOKE<SyncKeyInfo>("passwords_sync_key", undefined, options),
-	/**  Записи з сервера: нові й змінені паролі — у сховище, видалені — геть. Зашифровані іншим ключем лишаються як є. */
-	passwordsSyncApply: (changes: SyncChange[], options?: InvokeOptions) => __TAURI_INVOKE<SyncApplied>("passwords_sync_apply", { changes }, options),
-	passwordsState: (options?: InvokeOptions) => __TAURI_INVOKE<PasswordsState>("passwords_state", undefined, options),
+	syncPull: (after: number, collection: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SyncRow_Serialize[]>("sync_pull", { after, collection }, options),
+	/** Змінені записи на сервер. Повертає ті, що сервер відхилив, бо в нього новіші, — з його версією. */
+	syncPush: (items: SyncRow_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<SyncRow_Serialize[]>("sync_push", { items }, options),
+	/** Усі паролі облікового запису, зашифровані для синхронізації (і список «ніколи не зберігати» — записом `never`). */
+	passwordsSyncItems: (options?: InvokeOptions) => __TAURI_INVOKE<SyncItems_Serialize>("passwords_sync_items", undefined, options),
+	/** Метадані ключа для початку проходу синхронізації — без читання й шифрування всіх сховищ. */
+	passwordsSyncKey: (options?: InvokeOptions) => __TAURI_INVOKE<SyncKeyInfo_Serialize>("passwords_sync_key", undefined, options),
+	/** Записи з сервера: нові й змінені паролі — у сховище, видалені — геть. Зашифровані іншим ключем лишаються як є. */
+	passwordsSyncApply: (changes: SyncChange_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<SyncApplied>("passwords_sync_apply", { changes }, options),
+	passwordsState: (options?: InvokeOptions) => __TAURI_INVOKE<PasswordsState_Serialize>("passwords_state", undefined, options),
 	/**
-	 *  Відповідь на «Зберегти пароль?»: save — зберегти (з тим ім'ям і паролем, що в полях вікна), never — більше не
-	 *  пропонувати для цього сайту, інше — не зараз.
+	 * Відповідь на «Зберегти пароль?»: save — зберегти (з тим ім'ям і паролем, що в полях вікна), never — більше не
+	 * пропонувати для цього сайту, інше — не зараз.
 	 */
 	passwordPromptAnswer: (id: number, choice: string, username: string | null, password: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("password_prompt_answer", { id, choice, username, password }, options),
-	/**  Сам пароль — щоб показати чи скопіювати його на сторінці «Паролі». */
+	/** Сам пароль — щоб показати чи скопіювати його на сторінці «Паролі». */
 	passwordReveal: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("password_reveal", { id }, options),
-	/**  Пароль, доданий вручну. Для сайту й імені, що вже є, — помилка (змінити наявний можна password_edit). */
+	/** Пароль, доданий вручну. Для сайту й імені, що вже є, — помилка (змінити наявний можна password_edit). */
 	passwordAdd: (site: string, username: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("password_add", { site, username, password }, options),
-	/**  Нове ім'я чи пароль збереженого запису; порожній пароль — пароль не змінюється. */
+	/** Нове ім'я чи пароль збереженого запису; порожній пароль — пароль не змінюється. */
 	passwordEdit: (id: string, username: string, password: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("password_edit", { id, username, password }, options),
 	passwordRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("password_remove", { id }, options),
-	/**  Сайт знову може пропонувати зберегти пароль. */
+	/** Сайт знову може пропонувати зберегти пароль. */
 	passwordsNeverRemove: (origin: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("passwords_never_remove", { origin }, options),
 	passwordsSetSettings: (offer: boolean, autofill: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("passwords_set_settings", { offer, autofill }, options),
-	addressesState: (options?: InvokeOptions) => __TAURI_INVOKE<AddressesState>("addresses_state", undefined, options),
-	/**  Нова адреса (`id` — None) чи нові значення збереженої. */
+	addressesState: (options?: InvokeOptions) => __TAURI_INVOKE<AddressesState_Serialize>("addresses_state", undefined, options),
+	/** Нова адреса (`id` — None) чи нові значення збереженої. */
 	addressSave: (id: string | null, fields: AddressFields, options?: InvokeOptions) => __TAURI_INVOKE<null>("address_save", { id, fields }, options),
 	addressRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("address_remove", { id }, options),
 	addressesSetSettings: (offer: boolean, autofill: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("addresses_set_settings", { offer, autofill }, options),
-	/**  Відповідь на «Зберегти адресу?»: `save` — зберегти (чи оновити збережену), інакше — не зараз. */
+	/** Відповідь на «Зберегти адресу?»: `save` — зберегти (чи оновити збережену), інакше — не зараз. */
 	addressPromptAnswer: (id: number, save: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("address_prompt_answer", { id, save }, options),
 	/**
-	 *  Користувач вибрав адресу `id` у списку над сайтом `label`: сторінка отримує її значення для полів своєї форми
-	 *  й заповнює їх, а фокус повертається в поле.
+	 * Користувач вибрав адресу `id` у списку над сайтом `label`: сторінка отримує її значення для полів своєї форми
+	 * й заповнює їх, а фокус повертається в поле.
 	 */
 	addressAutofill: (label: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("address_autofill", { label, id }, options),
-	/**  Усі адреси облікового запису, зашифровані для синхронізації. */
-	addressesSyncItems: (options?: InvokeOptions) => __TAURI_INVOKE<SyncItems>("addresses_sync_items", undefined, options),
-	/**  Записи з сервера: нові й змінені адреси — у книгу, видалені — геть. Зашифровані іншим ключем лишаються як є. */
-	addressesSyncApply: (changes: SyncChange[], options?: InvokeOptions) => __TAURI_INVOKE<SyncApplied>("addresses_sync_apply", { changes }, options),
-	cardsState: (options?: InvokeOptions) => __TAURI_INVOKE<CardsState>("cards_state", undefined, options),
-	/**  Нова картка (`id` — None) чи нові дані збереженої. */
+	/** Усі адреси облікового запису, зашифровані для синхронізації. */
+	addressesSyncItems: (options?: InvokeOptions) => __TAURI_INVOKE<SyncItems_Serialize>("addresses_sync_items", undefined, options),
+	/** Записи з сервера: нові й змінені адреси — у книгу, видалені — геть. Зашифровані іншим ключем лишаються як є. */
+	addressesSyncApply: (changes: SyncChange_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<SyncApplied>("addresses_sync_apply", { changes }, options),
+	cardsState: (options?: InvokeOptions) => __TAURI_INVOKE<CardsState_Serialize>("cards_state", undefined, options),
+	/** Нова картка (`id` — None) чи нові дані збереженої. */
 	cardSave: (id: string | null, card: CardInput, options?: InvokeOptions) => __TAURI_INVOKE<null>("card_save", { id, card }, options),
 	cardRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("card_remove", { id }, options),
 	cardsSetSettings: (offer: boolean, autofill: boolean, verify: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("cards_set_settings", { offer, autofill, verify }, options),
-	/**  Відповідь на «Зберегти картку?»: `save` — зберегти (чи оновити збережену), інакше — не зараз. */
+	/** Відповідь на «Зберегти картку?»: `save` — зберегти (чи оновити збережену), інакше — не зараз. */
 	cardPromptAnswer: (id: number, save: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("card_prompt_answer", { id, save }, options),
 	/**
-	 *  Користувач вибрав картку `id` у списку над сайтом `label`. Якщо так налаштовано й Windows Hello є — спершу
-	 *  підтвердження особи; тоді сторінка отримує дані картки для полів своєї форми (CVV/CVC — ніколи), а фокус
-	 *  повертається в поле. false — підтвердження не пройшло (скасували).
+	 * Користувач вибрав картку `id` у списку над сайтом `label`. Якщо так налаштовано й Windows Hello є — спершу
+	 * підтвердження особи; тоді сторінка отримує дані картки для полів своєї форми (CVV/CVC — ніколи), а фокус
+	 * повертається в поле. false — підтвердження не пройшло (скасували).
 	 */
 	cardAutofill: (label: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("card_autofill", { label, id }, options),
-	/**  Усі картки облікового запису, зашифровані для синхронізації. */
-	cardsSyncItems: (options?: InvokeOptions) => __TAURI_INVOKE<SyncItems>("cards_sync_items", undefined, options),
-	/**  Записи з сервера: нові й змінені картки — у сховище, видалені — геть. Зашифровані іншим ключем лишаються як є. */
-	cardsSyncApply: (changes: SyncChange[], options?: InvokeOptions) => __TAURI_INVOKE<SyncApplied>("cards_sync_apply", { changes }, options),
+	/** Усі картки облікового запису, зашифровані для синхронізації. */
+	cardsSyncItems: (options?: InvokeOptions) => __TAURI_INVOKE<SyncItems_Serialize>("cards_sync_items", undefined, options),
+	/** Записи з сервера: нові й змінені картки — у сховище, видалені — геть. Зашифровані іншим ключем лишаються як є. */
+	cardsSyncApply: (changes: SyncChange_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<SyncApplied>("cards_sync_apply", { changes }, options),
 	windowFillMonitor: (options?: InvokeOptions) => __TAURI_INVOKE<null>("window_fill_monitor", undefined, options),
 	windowStartDrag: (options?: InvokeOptions) => __TAURI_INVOKE<null>("window_start_drag", undefined, options),
 	/**
-	 *  Показати вікно, створене прихованим (tauri.conf.json, browser-windows.ts), — розгорнутим. Розгортається воно саме
-	 *  тут, а не параметром вікна: розмір звичайного вікна з минулого запуску (tauri-plugin-window-state) розгортання
-	 *  знімає. Уже показане вікно (інтерфейс перезавантажився) лишається, яким було.
+	 * Показати вікно, створене прихованим (tauri.conf.json, browser-windows.ts), — розгорнутим. Розгортається воно саме
+	 * тут, а не параметром вікна: розмір звичайного вікна з минулого запуску (tauri-plugin-window-state) розгортання
+	 * знімає. Уже показане вікно (інтерфейс перезавантажився) лишається, яким було.
 	 */
 	windowReveal: (options?: InvokeOptions) => __TAURI_INVOKE<null>("window_reveal", undefined, options),
-	/**  Значок сайту з адресою `url` (беремо його головну сторінку); `None` — не знайшли. */
+	/** Значок сайту з адресою `url` (беремо його головну сторінку); `None` — не знайшли. */
 	faviconFind: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("favicon_find", { url }, options),
 	browsingDataSizes: (options?: InvokeOptions) => __TAURI_INVOKE<BrowsingDataSizes>("browsing_data_sizes", undefined, options),
 	/**
-	 *  Очищає вибране (`kinds`), змінене від `since` (секунди Unix; 0 — за весь час). `origins` — сайти з історії: у
-	 *  профілі, спільному з інтерфейсом, їхній localStorage чиститься окремо (webview2::clear_browsing_data,
-	 *  gtk_page::clear_browsing_data).
+	 * Очищає вибране (`kinds`), змінене від `since` (секунди Unix; 0 — за весь час). `origins` — сайти з історії: у
+	 * профілі, спільному з інтерфейсом, їхній localStorage чиститься окремо (webview2::clear_browsing_data,
+	 * gtk_page::clear_browsing_data).
 	 */
 	browsingDataClear: (kinds: ClearKinds, since: number | null, origins: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("browsing_data_clear", { kinds, since, origins }, options),
 	/**
-	 *  Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза сторінкою, а над нею — лише відкриті панелі й
-	 *  вікна. `page: None` — увесь інтерфейс.
+	 * Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза сторінкою, а над нею — лише відкриті панелі й
+	 * вікна. `page: None` — увесь інтерфейс.
 	 */
 	interfaceSetInputRegion: (page: Area | null, keep: Area[], options?: InvokeOptions) => __TAURI_INVOKE<null>("interface_set_input_region", { page, keep }, options),
 	/**
-	 *  Вивести сайт із повного екрана, хоч сторінка його й не покидала (інша вкладка, модальне вікно): вікно й webview —
-	 *  як були до нього, і сторінка теж виходить із повного екрана.
+	 * Вивести сайт із повного екрана, хоч сторінка його й не покидала (інша вкладка, модальне вікно): вікно й webview —
+	 * як були до нього, і сторінка теж виходить із повного екрана.
 	 */
 	pageExitFullscreen: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_exit_fullscreen", { label }, options),
-	/**  Особливе оновлення з меню кнопки «Оновити»: без кешу, з очищенням даних чи cookies сайту. */
+	/** Особливе оновлення з меню кнопки «Оновити»: без кешу, з очищенням даних чи cookies сайту. */
 	pageReloadWith: (label: string, mode: ReloadMode, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_reload_with", { label, mode }, options),
-	/**  «Картинка в картинці» для відео на сторінці. */
+	/** «Картинка в картинці» для відео на сторінці. */
 	pagePictureInPicture: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<PictureInPicture>("page_picture_in_picture", { label }, options),
-	/**  Нові правила автовідтворення (audio.rs) для всіх сайтів вікна: відкритим сторінкам — одразу, новим — зі скриптом. */
-	pageSetAudioRules: (rules: AutoplayRules, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_audio_rules", { rules }, options),
+	/** Нові правила автовідтворення (audio.rs) для всіх сайтів вікна: відкритим сторінкам — одразу, новим — зі скриптом. */
+	pageSetAudioRules: (rules: AutoplayRules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_audio_rules", { rules }, options),
 	/**
-	 *  Нові правила вікна (рівень, GPC, винятки, SmartScreen): запитам — одразу, вбудованому захисту WebView2, SmartScreen
-	 *  і скрипту GPC — для всіх сторінок вікна.
+	 * Нові правила вікна (рівень, GPC, винятки, SmartScreen): запитам — одразу, вбудованому захисту WebView2, SmartScreen
+	 * і скрипту GPC — для всіх сторінок вікна.
 	 */
-	trackingSetRules: (rules: Rules, options?: InvokeOptions) => __TAURI_INVOKE<null>("tracking_set_rules", { rules }, options),
+	trackingSetRules: (rules: Rules_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("tracking_set_rules", { rules }, options),
 	dnsSettings: (options?: InvokeOptions) => __TAURI_INVOKE<DnsState>("dns_settings", undefined, options),
-	/**  Новий вибір — у dns.json; у Windows діятиме після перезапуску браузера, у Linux — одразу. */
+	/** Новий вибір — у dns.json; у Windows діятиме після перезапуску браузера, у Linux — одразу. */
 	dnsSet: (settings: DnsSettings, options?: InvokeOptions) => __TAURI_INVOKE<DnsState>("dns_set", { settings }, options),
 	/**
-	 *  Перезапуск браузера — щоб нові налаштування DNS запрацювали: вікна закриваються, браузер WebView2 виходить,
-	 *  налаштування записуються, і головне вікно відкривається знову (вкладки інтерфейс відновить сам). Сам застосунок
-	 *  не виходить: так і обліковий запис лишається, і `tauri dev` не вважає застосунок закритим.
+	 * Перезапуск браузера — щоб нові налаштування DNS запрацювали: вікна закриваються, браузер WebView2 виходить,
+	 * налаштування записуються, і головне вікно відкривається знову (вкладки інтерфейс відновить сам). Сам застосунок
+	 * не виходить: так і обліковий запис лишається, і `tauri dev` не вважає застосунок закритим.
 	 */
 	dnsRestart: (options?: InvokeOptions) => __TAURI_INVOKE<null>("dns_restart", undefined, options),
-	/**  Чи є новіша версія. Помилка — немає зв'язку чи файлу з оновленням на сервері. */
-	appUpdateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState>("app_update_check", undefined, options),
-	/**  Завантажити й встановити знайдене оновлення; застосунок закриється й відкриється вже новим. */
+	/** Чи є новіша версія. Помилка — немає зв'язку чи файлу з оновленням на сервері. */
+	appUpdateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateState_Serialize>("app_update_check", undefined, options),
+	/** Завантажити й встановити знайдене оновлення; застосунок закриється й відкриється вже новим. */
 	appUpdateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", undefined, options),
-	/**  Посилання, з якими браузер запустили (віддаються один раз). */
+	/** Посилання, з якими браузер запустили (віддаються один раз). */
 	launchUrls: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("launch_urls", undefined, options),
-	/**  Мова інтерфейсу змінилася (чи інтерфейс щойно запустився): `uk` чи `en`. Нею ж — і листи облікового запису. */
+	/** Мова інтерфейсу змінилася (чи інтерфейс щойно запустився): `uk` чи `en`. Нею ж — і листи облікового запису. */
 	appSetLanguage: (language: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("app_set_language", { language }, options),
-	/**  Помилка інтерфейсу (Angular ErrorHandler, client/src/app/shared/logging). */
+	/** Помилка інтерфейсу (Angular ErrorHandler, client/src/app/shared/logging). */
 	appLogError: (message: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("app_log_error", { message }, options),
-	/**  Показати файл журналу в Провіднику (чи теку, якщо записів ще не було). */
+	/** Показати файл журналу в Провіднику (чи теку, якщо записів ще не було). */
 	appOpenLogs: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_logs", undefined, options),
 	diagnosticsEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("diagnostics_enabled", undefined, options),
-	/**  Вмикає чи вимикає журнал. Скрипт сторінки дістають вкладки, відкриті після цього. */
+	/** Вмикає чи вимикає журнал. Скрипт сторінки дістають вкладки, відкриті після цього. */
 	diagnosticsSetEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("diagnostics_set_enabled", { enabled }, options),
 	defaultBrowserState: (options?: InvokeOptions) => __TAURI_INVOKE<DefaultBrowserState>("default_browser_state", undefined, options),
 	/**
-	 *  «Параметри Windows» → «Програми за замовчуванням» на сторінці Astra: там людина вибирає його для посилань. У Linux —
-	 *  одразу вибирає Astra.
+	 * «Параметри Windows» → «Програми за замовчуванням» на сторінці Astra: там людина вибирає його для посилань. У Linux —
+	 * одразу вибирає Astra.
 	 */
 	defaultBrowserOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<null>("default_browser_open_settings", undefined, options),
-	/**  Відкриває посилання програмою, що в системі для нього вибрана (пошта для mailto: тощо). */
+	/** Відкриває посилання програмою, що в системі для нього вибрана (пошта для mailto: тощо). */
 	openExternal: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_external", { url }, options),
 	/**
-	 *  Програма для посилання `url`: її назва, якщо посилання можна відкрити; `None` — нема чим, тож і питати не варто
-	 *  (як у Chrome: посилання, якого жодна програма не знає, просто нічого не робить).
+	 * Програма для посилання `url`: її назва, якщо посилання можна відкрити; `None` — нема чим, тож і питати не варто
+	 * (як у Chrome: посилання, якого жодна програма не знає, просто нічого не робить).
 	 */
 	externalApp: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("external_app", { url }, options),
 	pageSetMuted: (label: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_muted", { label, muted }, options),
-	/**  Дозвіл сайту на автовідтворення, збережений у профілі WebView2. */
+	/** Дозвіл сайту на автовідтворення, збережений у профілі WebView2. */
 	pageAutoplay: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<Autoplay>("page_autoplay", { label }, options),
 	pageSetAutoplay: (label: string, autoplay: Autoplay, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_autoplay", { label, autoplay }, options),
-	/**  Присипляє приховану фонову вкладку (page_events.rs, gtk_page.rs); `true` — заснула. */
+	/** Присипляє приховану фонову вкладку (page_events.rs, gtk_page.rs); `true` — заснула. */
 	pageSuspend: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_suspend", { label }, options),
-	/**  Вкладка пішла у фон (менше пам'яті) чи стала активною. */
+	/** Вкладка пішла у фон (менше пам'яті) чи стала активною. */
 	pageSetBackground: (label: string, background: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_background", { label, background }, options),
-	/**  Відповідь користувача на запит дозволу сайту. */
+	/** Відповідь користувача на запит дозволу сайту. */
 	pagePermissionAnswer: (id: number, state: PermissionState, remember: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_permission_answer", { id, state, remember }, options),
-	/**  Збережені дозволи сайту вкладки — для панелі дозволів. */
+	/** Збережені дозволи сайту вкладки — для панелі дозволів. */
 	pagePermissions: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: PermissionState }>("page_permissions", { label }, options),
-	/**  Зберігає дозвіл сайту вкладки (з панелі дозволів). */
+	/** Зберігає дозвіл сайту вкладки (з панелі дозволів). */
 	pageSetPermission: (label: string, kind: string, state: PermissionState, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_permission", { label, kind, state }, options),
 };
 
-/* Types */
-export type Address = {
-	id: string,
-	fields: AddressFields,
-	created: number,
-	updated: number,
-	/**  Коли адресою востаннє заповнили форму. */
-	used: number | null,
+/** Built-in Tauri events */
+export const tauriEvents = {
+	/** A window was resized. Payload: the new inner size, in physical pixels. */
+	windowResized: makeEvent<{ width: number; height: number }>("tauri://resize"),
+	/** A window moved. Payload: the new outer position, in physical pixels. */
+	windowMoved: makeEvent<{ x: number; y: number }>("tauri://move"),
+	/** The user requested that a window close. */
+	windowCloseRequested: makeEvent<null>("tauri://close-requested"),
+	/** A window was destroyed. */
+	windowDestroyed: makeEvent<null>("tauri://destroyed"),
+	/** A window gained focus. */
+	windowFocus: makeEvent<null>("tauri://focus"),
+	/** A window lost focus. */
+	windowBlur: makeEvent<null>("tauri://blur"),
+	/** The scale factor of the monitor a window is on changed. Payload: the new scale factor and inner size, in physical pixels. */
+	windowScaleFactorChanged: makeEvent<{ scaleFactor: number; size: { width: number; height: number } }>("tauri://scale-change"),
+	/** The system or window theme changed. */
+	windowThemeChanged: makeEvent<"light" | "dark">("tauri://theme-changed"),
+	/** A window was created. */
+	windowCreated: makeEvent<{ label: string }>("tauri://window-created"),
+	/** A window's event loop was suspended. Mobile only. */
+	windowSuspended: makeEvent<null>("tauri://suspended"),
+	/** A window's event loop was resumed. Mobile only. */
+	windowResumed: makeEvent<null>("tauri://resumed"),
+	/** A webview was created. */
+	webviewCreated: makeEvent<{ label: string }>("tauri://webview-created"),
+	/** The user dragged files onto a window. Payload: the dragged paths and the pointer position. */
+	dragEnter: makeEvent<{ paths: string[]; position: { x: number; y: number } }>("tauri://drag-enter"),
+	/** The user is moving dragged files over a window. Payload: the pointer position. */
+	dragOver: makeEvent<{ position: { x: number; y: number } }>("tauri://drag-over"),
+	/** The user dropped files onto a window. Payload: the dropped paths and the pointer position. */
+	dragDrop: makeEvent<{ paths: string[]; position: { x: number; y: number } }>("tauri://drag-drop"),
+	/** The drag operation left a window or was cancelled. */
+	dragLeave: makeEvent<null>("tauri://drag-leave"),
 };
+
+/* Types */
+export type Address = Address_Serialize | Address_Deserialize;
 
 /**
  *  Поля адреси. У формі сайту їм відповідають види полів autofill-page.js; ще два види складаються з кількох полів:
@@ -308,9 +338,36 @@ export type AddressSettings = {
 	autofill: boolean,
 };
 
+export type Address_Deserialize = {
+	id: string,
+	fields: AddressFields,
+	created: number,
+	updated: number,
+	/**  Коли адресою востаннє заповнили форму. */
+	used?: number | null,
+};
+
+export type Address_Serialize = {
+	id: string,
+	fields: AddressFields,
+	created: number,
+	updated: number,
+	/**  Коли адресою востаннє заповнили форму. */
+	used: number | null,
+};
+
 /**  Усе, що показує сторінка «Адреси»; надсилається й подією addresses://changed. */
-export type AddressesState = {
-	entries: Address[],
+export type AddressesState = AddressesState_Serialize | AddressesState_Deserialize;
+
+/**  Усе, що показує сторінка «Адреси»; надсилається й подією addresses://changed. */
+export type AddressesState_Deserialize = {
+	entries: Address_Deserialize[],
+	settings: AddressSettings,
+};
+
+/**  Усе, що показує сторінка «Адреси»; надсилається й подією addresses://changed. */
+export type AddressesState_Serialize = {
+	entries: Address_Serialize[],
 	settings: AddressSettings,
 };
 
@@ -329,7 +386,19 @@ export type AuthError = {
 };
 
 /**  Що бачить інтерфейс: користувач або `None`, якщо не ввійшли. */
-export type AuthState = {
+export type AuthState = AuthState_Serialize | AuthState_Deserialize;
+
+/**  Що бачить інтерфейс: користувач або `None`, якщо не ввійшли. */
+export type AuthState_Deserialize = {
+	user?: User | null,
+	/**  Перший обліковий запис на цьому комп'ютері — йому дісталися дані, що були тут до облікових записів. */
+	owner: boolean,
+	/**  Паролі сайтів можна синхронізувати: є ключ із пароля облікового запису. */
+	syncUnlocked: boolean,
+};
+
+/**  Що бачить інтерфейс: користувач або `None`, якщо не ввійшли. */
+export type AuthState_Serialize = {
 	user: User | null,
 	/**  Перший обліковий запис на цьому комп'ютері — йому дісталися дані, що були тут до облікових записів. */
 	owner: boolean,
@@ -344,12 +413,35 @@ export type Autoplay = "allow" | "block" | "default";
  *  Правила автовідтворення: сайти (origin), яким усе дозволено, і ті, яким заборонено лише звук. Решта — «Блокувати
  *  аудіо та відео».
  */
-export type AutoplayRules = {
+export type AutoplayRules = AutoplayRules_Serialize | AutoplayRules_Deserialize;
+
+/**
+ *  Правила автовідтворення: сайти (origin), яким усе дозволено, і ті, яким заборонено лише звук. Решта — «Блокувати
+ *  аудіо та відео».
+ */
+export type AutoplayRules_Deserialize = {
 	allow?: string[],
 	blockAudio?: string[],
 };
 
-export type AvailableUpdate = {
+/**
+ *  Правила автовідтворення: сайти (origin), яким усе дозволено, і ті, яким заборонено лише звук. Решта — «Блокувати
+ *  аудіо та відео».
+ */
+export type AutoplayRules_Serialize = {
+	allow: string[],
+	blockAudio: string[],
+};
+
+export type AvailableUpdate = AvailableUpdate_Serialize | AvailableUpdate_Deserialize;
+
+export type AvailableUpdate_Deserialize = {
+	version: string,
+	/**  Що нового (notes з latest.json). */
+	notes?: string | null,
+};
+
+export type AvailableUpdate_Serialize = {
 	version: string,
 	/**  Що нового (notes з latest.json). */
 	notes: string | null,
@@ -369,7 +461,26 @@ export type BrowsingDataSizes = {
 };
 
 /**  Картка для інтерфейсу — без номера. */
-export type CardInfo = {
+export type CardInfo = CardInfo_Serialize | CardInfo_Deserialize;
+
+/**  Картка для інтерфейсу — без номера. */
+export type CardInfo_Deserialize = {
+	id: string,
+	/**  visa, mastercard, amex, prostir, maestro, unionpay, jcb, discover, diners чи card (невідома). */
+	brand: string,
+	last4: string,
+	holder: string,
+	month: number,
+	year: number,
+	nickname: string,
+	created: number,
+	updated: number,
+	/**  Коли карткою востаннє заповнили форму. */
+	used?: number | null,
+};
+
+/**  Картка для інтерфейсу — без номера. */
+export type CardInfo_Serialize = {
 	id: string,
 	/**  visa, mastercard, amex, prostir, maestro, unionpay, jcb, discover, diners чи card (невідома). */
 	brand: string,
@@ -401,8 +512,19 @@ export type CardSettings = {
 };
 
 /**  Усе, що показує сторінка «Банківські картки»; надсилається й подією cards://changed. */
-export type CardsState = {
-	entries: CardInfo[],
+export type CardsState = CardsState_Serialize | CardsState_Deserialize;
+
+/**  Усе, що показує сторінка «Банківські картки»; надсилається й подією cards://changed. */
+export type CardsState_Deserialize = {
+	entries: CardInfo_Deserialize[],
+	settings: CardSettings,
+	/**  Чи налаштовано Windows Hello: без нього підтверджувати нічим. */
+	hello: boolean,
+};
+
+/**  Усе, що показує сторінка «Банківські картки»; надсилається й подією cards://changed. */
+export type CardsState_Serialize = {
+	entries: CardInfo_Serialize[],
 	settings: CardSettings,
 	/**  Чи налаштовано Windows Hello: без нього підтверджувати нічим. */
 	hello: boolean,
@@ -451,9 +573,20 @@ export type DownloadSettings = {
 };
 
 /**  Результат коду зі зміни пошти. */
-export type EmailChange = {
+export type EmailChange = EmailChange_Serialize | EmailChange_Deserialize;
+
+/**  Результат коду зі зміни пошти. */
+export type EmailChange_Deserialize = {
 	/**  Пошту змінено — новий стан облікового запису. */
-	state: AuthState | null,
+	state?: AuthState_Deserialize | null,
+	/**  Один код прийнято, а Supabase («Secure email change») чекає ще код із листа на цю адресу. */
+	waiting?: string | null,
+};
+
+/**  Результат коду зі зміни пошти. */
+export type EmailChange_Serialize = {
+	/**  Пошту змінено — новий стан облікового запису. */
+	state: AuthState_Serialize | null,
 	/**  Один код прийнято, а Supabase («Secure email change») чекає ще код із листа на цю адресу. */
 	waiting: string | null,
 };
@@ -485,7 +618,20 @@ export type Mode =
 "max" | "off";
 
 /**  Збережений пароль для інтерфейсу — без самого пароля. */
-export type PasswordInfo = {
+export type PasswordInfo = PasswordInfo_Serialize | PasswordInfo_Deserialize;
+
+/**  Збережений пароль для інтерфейсу — без самого пароля. */
+export type PasswordInfo_Deserialize = {
+	id: string,
+	origin: string,
+	username: string,
+	created: number,
+	updated: number,
+	used?: number | null,
+};
+
+/**  Збережений пароль для інтерфейсу — без самого пароля. */
+export type PasswordInfo_Serialize = {
 	id: string,
 	origin: string,
 	username: string,
@@ -504,8 +650,18 @@ export type PasswordSettings = {
 };
 
 /**  Усе, що показує сторінка «Паролі»; надсилається й подією passwords://changed. */
-export type PasswordsState = {
-	entries: PasswordInfo[],
+export type PasswordsState = PasswordsState_Serialize | PasswordsState_Deserialize;
+
+/**  Усе, що показує сторінка «Паролі»; надсилається й подією passwords://changed. */
+export type PasswordsState_Deserialize = {
+	entries: PasswordInfo_Deserialize[],
+	never: string[],
+	settings: PasswordSettings,
+};
+
+/**  Усе, що показує сторінка «Паролі»; надсилається й подією passwords://changed. */
+export type PasswordsState_Serialize = {
+	entries: PasswordInfo_Serialize[],
 	never: string[],
 	settings: PasswordSettings,
 };
@@ -536,7 +692,10 @@ export type ReloadMode =
 "all";
 
 /**  Правила вікна: їх задає інтерфейс вікна (tracking_set_rules). У приватного вікна свої налаштування. */
-export type Rules = {
+export type Rules = Rules_Serialize | Rules_Deserialize;
+
+/**  Правила вікна: їх задає інтерфейс вікна (tracking_set_rules). У приватного вікна свої налаштування. */
+export type Rules_Deserialize = {
 	level?: Level,
 	/**  Global Privacy Control: «не продавати й не поширювати мої дані». */
 	gpc?: boolean,
@@ -544,6 +703,17 @@ export type Rules = {
 	exceptions?: string[],
 	/**  Microsoft Defender SmartScreen: попередження про фішинг і шкідливі завантаження (page_events.rs). */
 	smartScreen?: boolean,
+};
+
+/**  Правила вікна: їх задає інтерфейс вікна (tracking_set_rules). У приватного вікна свої налаштування. */
+export type Rules_Serialize = {
+	level: Level,
+	/**  Global Privacy Control: «не продавати й не поширювати мої дані». */
+	gpc: boolean,
+	/**  Сайти (хост без www.), яким захист вимкнули, — разом з піддоменами. */
+	exceptions: string[],
+	/**  Microsoft Defender SmartScreen: попередження про фішинг і шкідливі завантаження (page_events.rs). */
+	smartScreen: boolean,
 };
 
 /**  Що вибрали у вікні «Зберегти як». */
@@ -560,7 +730,16 @@ export type SaveTarget = {
 	replace: boolean,
 };
 
-export type SignUpResult = {
+export type SignUpResult = SignUpResult_Serialize | SignUpResult_Deserialize;
+
+export type SignUpResult_Deserialize = {
+	/**  Користувач, якщо пошту підтверджувати не треба й вхід уже відбувся. */
+	user?: User | null,
+	/**  На пошту надіслано лист із кодом: обліковий запис запрацює після його введення. */
+	confirm: boolean,
+};
+
+export type SignUpResult_Serialize = {
 	/**  Користувач, якщо пошту підтверджувати не треба й вхід уже відбувся. */
 	user: User | null,
 	/**  На пошту надіслано лист із кодом: обліковий запис запрацює після його введення. */
@@ -568,7 +747,24 @@ export type SignUpResult = {
 };
 
 /**  Стан для інтерфейсу; надсилається подією `adblock://status` щоразу, як змінюється. */
-export type Status = {
+export type Status = Status_Serialize | Status_Deserialize;
+
+/**  Стан для інтерфейсу; надсилається подією `adblock://status` щоразу, як змінюється. */
+export type Status_Deserialize = {
+	enabled: boolean,
+	disabledSites: string[],
+	/**  Рушій зібрано — блокування працює. */
+	ready: boolean,
+	updating: boolean,
+	/**  Коли списки востаннє оновилися (мс від 1970 року). */
+	updatedAt?: number | null,
+	/**  Чому не вдалося останнє оновлення. */
+	error?: string | null,
+	lists: string[],
+};
+
+/**  Стан для інтерфейсу; надсилається подією `adblock://status` щоразу, як змінюється. */
+export type Status_Serialize = {
 	enabled: boolean,
 	disabledSites: string[],
 	/**  Рушій зібрано — блокування працює. */
@@ -587,26 +783,56 @@ export type SyncApplied = {
 };
 
 /**  Запис із сервера: `data` — None, якщо його видалили. */
-export type SyncChange = {
+export type SyncChange = SyncChange_Serialize | SyncChange_Deserialize;
+
+/**  Запис із сервера: `data` — None, якщо його видалили. */
+export type SyncChange_Deserialize = {
+	id: string,
+	data?: Envelope | null,
+};
+
+/**  Запис із сервера: `data` — None, якщо його видалили. */
+export type SyncChange_Serialize = {
 	id: string,
 	data: Envelope | null,
 };
 
 /**  Зашифровані записи для синхронізації; без ключа (`key_id` — None) синхронізувати паролі не можна. */
-export type SyncItems = {
+export type SyncItems = SyncItems_Serialize | SyncItems_Deserialize;
+
+/**  Зашифровані записи для синхронізації; без ключа (`key_id` — None) синхронізувати паролі не можна. */
+export type SyncItems_Deserialize = {
+	keyId?: string | null,
+	/**  Коли ключ отримано з пароля облікового запису (секунди Unix): новіший ключ перемагає давніший. */
+	keyTime: number,
+	items: { [key in string]: Envelope },
+};
+
+/**  Зашифровані записи для синхронізації; без ключа (`key_id` — None) синхронізувати паролі не можна. */
+export type SyncItems_Serialize = {
 	keyId: string | null,
 	/**  Коли ключ отримано з пароля облікового запису (секунди Unix): новіший ключ перемагає давніший. */
 	keyTime: number,
 	items: { [key in string]: Envelope },
 };
 
-export type SyncKeyInfo = {
+export type SyncKeyInfo = SyncKeyInfo_Serialize | SyncKeyInfo_Deserialize;
+
+export type SyncKeyInfo_Deserialize = {
+	keyId?: string | null,
+	keyTime: number,
+};
+
+export type SyncKeyInfo_Serialize = {
 	keyId: string | null,
 	keyTime: number,
 };
 
 /**  Рядок таблиці sync_items (supabase/sync.sql). Інші стовпці (user_id) сервер теж віддає — їх пропускаємо. */
-export type SyncRow = {
+export type SyncRow = SyncRow_Serialize | SyncRow_Deserialize;
+
+/**  Рядок таблиці sync_items (supabase/sync.sql). Інші стовпці (user_id) сервер теж віддає — їх пропускаємо. */
+export type SyncRow_Deserialize = {
 	collection: string,
 	id: string,
 	/**
@@ -621,14 +847,39 @@ export type SyncRow = {
 	revision?: number | null,
 };
 
+/**  Рядок таблиці sync_items (supabase/sync.sql). Інші стовпці (user_id) сервер теж віддає — їх пропускаємо. */
+export type SyncRow_Serialize = {
+	collection: string,
+	id: string,
+	/**
+	 *  Дані запису як є (у кожної колекції свої — їх розбирає інтерфейс); null у видаленого. У TypeScript — `unknown`:
+	 *  сам serde_json::Value specta описати не може, бо зациклюється на його вкладеності.
+	 */
+	data: unknown,
+	deleted: boolean,
+	/**  Час зміни, мс. */
+	updated_at: number,
+	/**  Номер зміни на сервері; у записах, що лише надсилаються, його ще немає. */
+	revision?: number,
+};
+
 /**  Куди йде фокус клавішею Tab: вперед, на наступний елемент, чи (Shift+Tab) назад. */
 export type TabDirection = "forward" | "backward";
 
-export type UpdateState = {
+export type UpdateState = UpdateState_Serialize | UpdateState_Deserialize;
+
+export type UpdateState_Deserialize = {
 	/**  Версія, що працює зараз. */
 	current: string,
 	/**  Новіша версія, якщо вона є. */
-	available: AvailableUpdate | null,
+	available?: AvailableUpdate_Deserialize | null,
+};
+
+export type UpdateState_Serialize = {
+	/**  Версія, що працює зараз. */
+	current: string,
+	/**  Новіша версія, якщо вона є. */
+	available: AvailableUpdate_Serialize | null,
 };
 
 export type User = {
@@ -637,3 +888,29 @@ export type User = {
 	/**  Ім'я з реєстрації; порожнє, якщо не вказали. */
 	name: string,
 };
+
+/* Tauri Specta runtime */
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}

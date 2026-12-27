@@ -57,6 +57,7 @@ mod system {
 
 #[cfg(target_os = "linux")]
 mod system {
+  use gio_unix::DesktopAppInfo;
   use gtk::gio::{self, prelude::*};
 
   /// Файл застосунку, що його ставить пакет (назва — productName із tauri.conf.json).
@@ -65,7 +66,7 @@ mod system {
   const TYPES: [&str; 3] = ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"];
 
   pub fn registered() -> bool {
-    gio::DesktopAppInfo::new(DESKTOP).is_some()
+    DesktopAppInfo::new(DESKTOP).is_some()
   }
 
   pub fn is_default() -> bool {
@@ -74,7 +75,7 @@ mod system {
 
   /// Astra — для посилань і сторінок (GIO записує це в mimeapps.list, який читають і GNOME, і KDE).
   pub fn make_default() -> Result<(), String> {
-    let app = gio::DesktopAppInfo::new(DESKTOP)
+    let app = DesktopAppInfo::new(DESKTOP)
       .ok_or(crate::i18n::text("Astra Browser не встановлено пакетом", "Astra Browser isn't installed from a package"))?;
     for kind in TYPES {
       app.set_as_default_for_type(kind).map_err(|error| error.to_string())?;
@@ -84,7 +85,6 @@ mod system {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn default_browser_state() -> DefaultBrowserState {
   #[cfg(windows)]
   {
@@ -99,7 +99,6 @@ pub fn default_browser_state() -> DefaultBrowserState {
 /// «Параметри Windows» → «Програми за замовчуванням» на сторінці Astra: там людина вибирає його для посилань. У Linux —
 /// одразу вибирає Astra.
 #[tauri::command]
-#[specta::specta]
 pub fn default_browser_open_settings() -> Result<(), String> {
   #[cfg(windows)]
   {

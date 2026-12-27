@@ -139,7 +139,6 @@ pub fn log_panics() {
 
 /// Помилка інтерфейсу (Angular ErrorHandler, client/src/app/shared/logging).
 #[tauri::command]
-#[specta::specta]
 pub fn app_log_error(message: String) {
   let message: String = message.chars().take(MESSAGE_LIMIT).collect();
   log::error!("Інтерфейс: {message}");
@@ -147,7 +146,6 @@ pub fn app_log_error(message: String) {
 
 /// Показати файл журналу в Провіднику (чи теку, якщо записів ще не було).
 #[tauri::command]
-#[specta::specta]
 pub fn app_open_logs(app: AppHandle) -> Result<(), String> {
   let dir = app.path().app_log_dir().map_err(|error| error.to_string())?;
   let file = dir.join(format!("{FILE}.log"));

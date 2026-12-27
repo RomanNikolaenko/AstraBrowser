@@ -133,7 +133,6 @@ pub fn focused(window: &tauri::Window) {
 
 /// Посилання, з якими браузер запустили (віддаються один раз).
 #[tauri::command]
-#[specta::specta]
 pub fn launch_urls(launch: State<'_, Launch>) -> Vec<String> {
   launch.pending.lock().map(|mut pending| std::mem::take(&mut *pending)).unwrap_or_default()
 }

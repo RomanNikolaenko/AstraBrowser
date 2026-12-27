@@ -609,13 +609,11 @@ fn clean_email(email: &str) -> String {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn auth_state(app: AppHandle, auth: State<'_, Auth>) -> AuthState {
   state_of(&app, auth.current().as_ref())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_sign_in(app: AppHandle, email: String, password: String, remember: bool) -> Result<AuthState, AuthError> {
   blocking(move || {
     let reply =
@@ -664,7 +662,6 @@ fn device_name() -> String {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_sign_up(app: AppHandle, name: String, email: String, password: String) -> Result<SignUpResult, AuthError> {
   blocking(move || {
     let reply = call(
@@ -704,7 +701,6 @@ pub async fn auth_sign_up(app: AppHandle, name: String, email: String, password:
 
 /// Код із листа «Підтвердіть пошту» — і вхід.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_verify(app: AppHandle, email: String, code: String) -> Result<AuthState, AuthError> {
   blocking(move || {
     let email = clean_email(&email);
@@ -724,14 +720,12 @@ pub async fn auth_verify(app: AppHandle, email: String, code: String) -> Result<
 
 /// Новий лист із кодом підтвердження пошти.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_resend(email: String) -> Result<(), AuthError> {
   blocking(move || call(Method::Post, "resend", None, &json!({ "type": "signup", "email": clean_email(&email) })).map(drop)).await
 }
 
 /// Лист із кодом відновлення пароля. Supabase відповідає однаково, є така пошта чи ні.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_recover(email: String) -> Result<(), AuthError> {
   blocking(move || call(Method::Post, "recover", None, &json!({ "email": clean_email(&email) })).map(drop)).await
 }
@@ -739,7 +733,6 @@ pub async fn auth_recover(email: String) -> Result<(), AuthError> {
 /// Код відновлення й новий пароль — і вхід. Якщо пароль не прийняли (наприклад, заслабкий), код уже використано,
 /// тож його сеанс чекає наступної спроби з тією самою поштою.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_reset_password(app: AppHandle, email: String, code: String, password: String) -> Result<AuthState, AuthError> {
   blocking(move || {
     let email = clean_email(&email);
@@ -767,7 +760,6 @@ pub async fn auth_reset_password(app: AppHandle, email: String, code: String, pa
 
 /// Новий пароль для того, хто вже ввійшов. Ключ синхронізації теж новий: паролі сайтів перешифруються ним.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_set_password(app: AppHandle, password: String) -> Result<(), AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -782,7 +774,6 @@ pub async fn auth_set_password(app: AppHandle, password: String) -> Result<(), A
 /// Пароль облікового запису ще раз — щоб отримати ключ синхронізації паролів (сеанс давніший за синхронізацію
 /// чи пароль змінили на іншому комп'ютері).
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_unlock_sync(app: AppHandle, password: String) -> Result<AuthState, AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -801,7 +792,6 @@ pub async fn auth_unlock_sync(app: AppHandle, password: String) -> Result<AuthSt
 
 /// Нове ім'я — в обліковий запис Supabase (user_metadata.name), звідки його візьмуть інші комп'ютери.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_update_name(app: AppHandle, name: String) -> Result<AuthState, AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -819,7 +809,6 @@ pub async fn auth_update_name(app: AppHandle, name: String) -> Result<AuthState,
 
 /// Свіжі дані облікового запису з сервера (ім'я могли змінити на іншому комп'ютері).
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_reload_user(app: AppHandle) -> Result<AuthState, AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -846,7 +835,6 @@ pub async fn auth_reload_user(app: AppHandle) -> Result<AuthState, AuthError> {
 /// Нова пошта облікового запису: Supabase надсилає на неї лист із кодом, а з «Secure email change» — ще й на
 /// поточну. Пошта зміниться, коли коди введуть (auth_confirm_email_change). Повторний виклик — нові листи (і коди).
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_change_email(app: AppHandle, email: String) -> Result<(), AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -875,7 +863,6 @@ pub async fn auth_change_email(app: AppHandle, email: String) -> Result<(), Auth
 /// Код із листа про зміну пошти на `email`. Код міг прийти на нову пошту чи (з «Secure email change») на поточну —
 /// пробуємо обидві. Якщо Supabase чекає ще й другий код, `waiting` — адреса, на яку він прийшов.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_confirm_email_change(app: AppHandle, email: String, code: String) -> Result<EmailChange, AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -914,7 +901,6 @@ pub async fn auth_confirm_email_change(app: AppHandle, email: String, code: Stri
 /// Сеанс лишається, поки інтерфейс не прибере дані облікового запису на цьому комп'ютері й не вийде (auth_sign_out),
 /// але запитів від імені видаленого облікового запису вже немає.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_delete_account(app: AppHandle, password: String) -> Result<(), AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();
@@ -998,7 +984,6 @@ fn unexpected() -> AuthError {
 /// Вихід: сеанс забувається одразу, а Supabase повідомляємо, як вийде (без інтернету — ні). Після видалення
 /// облікового запису повідомляти нема кому — натомість прибираємо його теки на цьому комп'ютері.
 #[tauri::command]
-#[specta::specta]
 pub async fn auth_sign_out(app: AppHandle) -> Result<(), AuthError> {
   blocking(move || {
     let auth = app.state::<Auth>();

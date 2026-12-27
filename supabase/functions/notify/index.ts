@@ -13,8 +13,8 @@
 //
 // Шаблони — templates.ts, його пише server/examples/email_templates.rs. Як розгорнути — README.md поруч.
 
-import nodemailer from "npm:nodemailer@6.9.16";
-import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
+import nodemailer from "npm:nodemailer@11.4.1";
+import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.3.1";
 import { TEMPLATES, type Language, type Template } from "./templates.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";

@@ -43,7 +43,6 @@ struct Progress {
 
 /// Чи є новіша версія. Помилка — немає зв'язку чи файлу з оновленням на сервері.
 #[tauri::command]
-#[specta::specta]
 pub async fn app_update_check(app: AppHandle, updates: State<'_, Updates>) -> Result<UpdateState, String> {
   let current = app.package_info().version.to_string();
   let update = app
@@ -61,7 +60,6 @@ pub async fn app_update_check(app: AppHandle, updates: State<'_, Updates>) -> Re
 
 /// Завантажити й встановити знайдене оновлення; застосунок закриється й відкриється вже новим.
 #[tauri::command]
-#[specta::specta]
 pub async fn app_update_install(app: AppHandle, updates: State<'_, Updates>) -> Result<(), String> {
   let update = updates
     .pending

@@ -302,7 +302,7 @@ impl Bounds {
 }
 
 fn place(webview: &Webview, bounds: &Bounds) -> Result<(), String> {
-  // Linux: Tauri кладе webview стовпчиком у вікно, а не на місце, — сайт ставить gtk_layers.rs.
+  // Linux: місце сайту — у шарі під інтерфейсом, його ставить gtk_layers.rs.
   #[cfg(target_os = "linux")]
   return crate::gtk_layers::place(webview, bounds.area()).map_err(|error| error.to_string());
   #[cfg(windows)]
@@ -406,7 +406,6 @@ fn on_page_message(
 /// `background` — вкладка відкривається у фоні: webview прихований і не забирає фокус.
 /// `autoplay` — правила автовідтворення сайтів (audio.rs).
 #[tauri::command]
-#[specta::specta]
 pub async fn page_open(
   window: Window,
   label: String,
@@ -783,7 +782,6 @@ pub async fn page_open(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_navigate(window: Window, label: String, url: String) -> Result<(), String> {
   let webview = page(&window, &label)?;
   let url = web_url(&url)?;
@@ -793,7 +791,6 @@ pub fn page_navigate(window: Window, label: String, url: String) -> Result<(), S
 
 /// Крок по історії сторінки: -1 — назад, 1 — вперед.
 #[tauri::command]
-#[specta::specta]
 pub fn page_go(window: Window, label: String, step: i32) -> Result<(), String> {
   let webview = page(&window, &label)?;
   // На Windows — нативно: history.go() через eval дав би сторінці «активацію користувача».
@@ -804,20 +801,17 @@ pub fn page_go(window: Window, label: String, step: i32) -> Result<(), String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_reload(window: Window, label: String) -> Result<(), String> {
   page(&window, &label)?.reload().map_err(|error| error.to_string())
 }
 
 /// Кнопка «Стоп» замість «Оновити», поки сторінка вантажиться.
 #[tauri::command]
-#[specta::specta]
 pub fn page_stop(window: Window, label: String) -> Result<(), String> {
   engine::stop(&page(&window, &label)?).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_set_bounds(window: Window, label: String, bounds: Bounds) -> Result<(), String> {
   let webview = page(&window, &label)?;
   // Сайт на весь екран тримає fullscreen.rs: запізнілі межі з інтерфейсу його не зменшують.
@@ -835,7 +829,6 @@ pub fn page_set_bounds(window: Window, label: String, bounds: Bounds) -> Result<
 /// Вивести сайт із повного екрана, хоч сторінка його й не покидала (інша вкладка, модальне вікно): вікно й webview —
 /// як були до нього, і сторінка теж виходить із повного екрана.
 #[tauri::command]
-#[specta::specta]
 pub fn page_exit_fullscreen(window: Window, label: String) -> Result<(), String> {
   #[cfg(windows)]
   {
@@ -849,7 +842,6 @@ pub fn page_exit_fullscreen(window: Window, label: String) -> Result<(), String>
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_set_visible(window: Window, label: String, visible: bool) -> Result<(), String> {
   let webview = page(&window, &label)?;
   if !visible {
@@ -874,7 +866,6 @@ pub fn page_set_visible(window: Window, label: String, visible: bool) -> Result<
 /// Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза сторінкою, а над нею — лише відкриті панелі й
 /// вікна. `page: None` — увесь інтерфейс.
 #[tauri::command]
-#[specta::specta]
 pub fn interface_set_input_region(webview: Webview, page: Option<Area>, keep: Vec<Area>) -> Result<(), String> {
   #[cfg(windows)]
   {
@@ -888,7 +879,6 @@ pub fn interface_set_input_region(webview: Webview, page: Option<Area>, keep: Ve
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_set_zoom(window: Window, label: String, scale: f64) -> Result<(), String> {
   page(&window, &label)?.set_zoom(scale).map_err(|error| error.to_string())
 }
@@ -896,7 +886,6 @@ pub fn page_set_zoom(window: Window, label: String, scale: f64) -> Result<(), St
 /// Фокус — у сайт. З `tab` — так, ніби до нього дійшли клавішею Tab з інтерфейсу: на перший елемент сторінки
 /// (`Forward`) чи останній (`Backward`), як у Chrome, а не туди, де фокус був раніше.
 #[tauri::command]
-#[specta::specta]
 pub fn page_focus(window: Window, label: String, tab: Option<TabDirection>) -> Result<(), String> {
   let webview = page(&window, &label)?;
   match tab {
@@ -907,21 +896,18 @@ pub fn page_focus(window: Window, label: String, tab: Option<TabDirection>) -> R
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_print(window: Window, label: String) -> Result<(), String> {
   page(&window, &label)?.print().map_err(|error| error.to_string())
 }
 
 /// Інструменти розробника сайту (DevTools WebView2) — окремим вікном.
 #[tauri::command]
-#[specta::specta]
 pub fn page_open_devtools(window: Window, label: String) -> Result<(), String> {
   page(&window, &label)?.open_devtools();
   Ok(())
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn page_close(window: Window, scripts: State<'_, audio::RulesScripts>, label: String) -> Result<(), String> {
   scripts.0.lock().map_err(|error| error.to_string())?.remove(&label);
   window.state::<crate::tracking::PageScripts>().0.lock().map_err(|error| error.to_string())?.remove(&label);
@@ -951,7 +937,6 @@ pub fn page_close(window: Window, scripts: State<'_, audio::RulesScripts>, label
 /// Пошук тексту на сторінці через window.find: виділяє наступний (чи попередній) збіг і каже, чи він знайшовся.
 /// Скрипт через WebView2 дає сторінці «активацію користувача»; тут це прийнятно — пошук запускає сам користувач.
 #[tauri::command]
-#[specta::specta]
 pub async fn page_find(window: Window, label: String, query: String, backwards: bool) -> Result<bool, String> {
   let webview = page(&window, &label)?;
   let query = serde_json::to_string(&query).map_err(|error| error.to_string())?;
@@ -985,7 +970,6 @@ fn page_origin(webview: &Webview) -> Result<String, String> {
 
 /// Нові правила автовідтворення (audio.rs) для всіх сайтів вікна: відкритим сторінкам — одразу, новим — зі скриптом.
 #[tauri::command]
-#[specta::specta]
 pub fn page_set_audio_rules(window: Window, rules: audio::AutoplayRules) -> Result<(), String> {
   #[cfg(windows)]
   {
@@ -1020,7 +1004,6 @@ pub fn page_set_audio_rules(window: Window, rules: audio::AutoplayRules) -> Resu
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn page_set_muted(window: Window, label: String, muted: bool) -> Result<(), String> {
   let (reply, receiver) = mpsc::channel();
   engine::set_muted(&page(&window, &label)?, muted, reply).map_err(|error| error.to_string())?;
@@ -1042,7 +1025,6 @@ pub async fn page_screenshot(window: Window, label: String, full: bool) -> Resul
 
 /// «Картинка в картинці» для відео на сторінці.
 #[tauri::command]
-#[specta::specta]
 pub async fn page_picture_in_picture(window: Window, label: String) -> Result<PictureInPicture, String> {
   #[cfg(windows)]
   {
@@ -1059,7 +1041,6 @@ pub async fn page_picture_in_picture(window: Window, label: String) -> Result<Pi
 
 /// Особливе оновлення з меню кнопки «Оновити»: без кешу, з очищенням даних чи cookies сайту.
 #[tauri::command]
-#[specta::specta]
 pub async fn page_reload_with(window: Window, label: String, mode: ReloadMode) -> Result<(), String> {
   let webview = page(&window, &label)?;
   let url = webview.url().map_err(|error| error.to_string())?.to_string();
@@ -1070,7 +1051,6 @@ pub async fn page_reload_with(window: Window, label: String, mode: ReloadMode) -
 
 /// Дозвіл сайту на автовідтворення, збережений у профілі WebView2.
 #[tauri::command]
-#[specta::specta]
 pub async fn page_autoplay(window: Window, label: String) -> Result<Autoplay, String> {
   #[cfg(windows)]
   {
@@ -1088,7 +1068,6 @@ pub async fn page_autoplay(window: Window, label: String) -> Result<Autoplay, St
 
 /// Присипляє приховану фонову вкладку (page_events.rs, gtk_page.rs); `true` — заснула.
 #[tauri::command]
-#[specta::specta]
 pub async fn page_suspend(window: Window, label: String) -> Result<bool, String> {
   let webview = page(&window, &label)?;
   let (reply, receiver) = mpsc::channel();
@@ -1098,7 +1077,6 @@ pub async fn page_suspend(window: Window, label: String) -> Result<bool, String>
 
 /// Вкладка пішла у фон (менше пам'яті) чи стала активною.
 #[tauri::command]
-#[specta::specta]
 pub fn page_set_background(window: Window, label: String, background: bool) -> Result<(), String> {
   #[cfg(windows)]
   {
@@ -1113,14 +1091,12 @@ pub fn page_set_background(window: Window, label: String, background: bool) -> R
 
 /// Відповідь користувача на запит дозволу сайту.
 #[tauri::command]
-#[specta::specta]
 pub fn page_permission_answer(app: AppHandle, id: u64, state: PermissionState, remember: bool) -> Result<(), String> {
   app.run_on_main_thread(move || events::answer_permission(id, state, remember)).map_err(|error| error.to_string())
 }
 
 /// Збережені дозволи сайту вкладки — для панелі дозволів.
 #[tauri::command]
-#[specta::specta]
 pub async fn page_permissions(
   window: Window,
   label: String,
@@ -1133,7 +1109,6 @@ pub async fn page_permissions(
 
 /// Зберігає дозвіл сайту вкладки (з панелі дозволів).
 #[tauri::command]
-#[specta::specta]
 pub async fn page_set_permission(window: Window, label: String, kind: String, state: PermissionState) -> Result<(), String> {
   let webview = page(&window, &label)?;
   let (reply, receiver) = mpsc::channel();
@@ -1142,7 +1117,6 @@ pub async fn page_set_permission(window: Window, label: String, kind: String, st
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn page_set_autoplay(window: Window, label: String, autoplay: Autoplay) -> Result<(), String> {
   #[cfg(windows)]
   {

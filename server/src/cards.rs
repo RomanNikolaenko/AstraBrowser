@@ -530,7 +530,6 @@ fn deny_guest(window: &Window) -> Result<(), String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cards_state(window: Window, cards: State<'_, Cards>) -> Result<CardsState, String> {
   if window.label().starts_with(GUEST_PREFIX) {
     let settings = SettingsView { offer: false, autofill: false, verify: false };
@@ -541,7 +540,6 @@ pub fn cards_state(window: Window, cards: State<'_, Cards>) -> Result<CardsState
 
 /// Нова картка (`id` — None) чи нові дані збереженої.
 #[tauri::command]
-#[specta::specta]
 pub fn card_save(
   app: AppHandle,
   window: Window,
@@ -589,7 +587,6 @@ pub fn card_save(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn card_remove(app: AppHandle, window: Window, cards: State<'_, Cards>, id: String) -> Result<(), String> {
   deny_guest(&window)?;
   cards.change(&app, |vault| {
@@ -599,7 +596,6 @@ pub fn card_remove(app: AppHandle, window: Window, cards: State<'_, Cards>, id: 
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cards_set_settings(
   app: AppHandle,
   window: Window,
@@ -617,7 +613,6 @@ pub fn cards_set_settings(
 
 /// Відповідь на «Зберегти картку?»: `save` — зберегти (чи оновити збережену), інакше — не зараз.
 #[tauri::command]
-#[specta::specta]
 pub fn card_prompt_answer(app: AppHandle, window: Window, cards: State<'_, Cards>, id: u64, save: bool) -> Result<(), String> {
   deny_guest(&window)?;
   let Some(pending) = cards.prompts.lock().map_err(|error| error.to_string())?.remove(&id) else {
@@ -655,7 +650,6 @@ pub fn card_prompt_answer(app: AppHandle, window: Window, cards: State<'_, Cards
 /// підтвердження особи; тоді сторінка отримує дані картки для полів своєї форми (CVV/CVC — ніколи), а фокус
 /// повертається в поле. false — підтвердження не пройшло (скасували).
 #[tauri::command]
-#[specta::specta]
 pub async fn card_autofill(app: AppHandle, window: Window, label: String, id: String) -> Result<bool, String> {
   deny_guest(&window)?;
   let page = app
@@ -730,7 +724,6 @@ fn fill_values(kinds: &[String], number: &str, entry: &Entry) -> Map<String, Val
 
 /// Усі картки облікового запису, зашифровані для синхронізації.
 #[tauri::command]
-#[specta::specta]
 pub async fn cards_sync_items(app: AppHandle, window: Window) -> Result<SyncItems, String> {
   deny_guest(&window)?;
   let (vault, mut cache, epoch, user, key, key_time) = {
@@ -777,7 +770,6 @@ pub async fn cards_sync_items(app: AppHandle, window: Window) -> Result<SyncItem
 
 /// Записи з сервера: нові й змінені картки — у сховище, видалені — геть. Зашифровані іншим ключем лишаються як є.
 #[tauri::command]
-#[specta::specta]
 pub fn cards_sync_apply(
   app: AppHandle,
   window: Window,

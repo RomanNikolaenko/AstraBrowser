@@ -36,8 +36,8 @@ fn specta() -> tauri_specta::Builder<Wry> {
     // u64/i64 — розміри файлів, час (мс) і номери ревізій синхронізації: усі значно менші за 2^53, і JavaScript
     // і так отримує їх звичайними числами.
     .dangerously_cast_bigints_to_number()
-    // Один тип TypeScript на тип Rust, а не окремі *_Serialize і *_Deserialize: форма в JSON в обидва боки однакова.
-    .disable_serde_phases()
+    // Окремі типи для відповідей (*_Serialize) і аргументів (*_Deserialize): поле Option у відповіді є завжди (null), а в
+    // аргументах його можна не передавати. Спільний тип (disable_serde_phases) дозволяв би це і у відповідях.
     .commands(tauri_specta::collect_commands![
       pages::page_open,
       pages::page_navigate,

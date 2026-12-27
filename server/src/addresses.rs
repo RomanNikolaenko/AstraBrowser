@@ -617,7 +617,6 @@ fn deny_guest(window: &Window) -> Result<(), String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn addresses_state(window: Window, addresses: State<'_, Addresses>) -> Result<AddressesState, String> {
   if window.label().starts_with(GUEST_PREFIX) {
     return Ok(AddressesState { entries: Vec::new(), settings: SettingsView { offer: false, autofill: false } });
@@ -627,7 +626,6 @@ pub fn addresses_state(window: Window, addresses: State<'_, Addresses>) -> Resul
 
 /// Нова адреса (`id` — None) чи нові значення збереженої.
 #[tauri::command]
-#[specta::specta]
 pub fn address_save(
   app: AppHandle,
   window: Window,
@@ -660,7 +658,6 @@ pub fn address_save(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn address_remove(app: AppHandle, window: Window, addresses: State<'_, Addresses>, id: String) -> Result<(), String> {
   deny_guest(&window)?;
   addresses.change(&app, |book| {
@@ -670,7 +667,6 @@ pub fn address_remove(app: AppHandle, window: Window, addresses: State<'_, Addre
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn addresses_set_settings(
   app: AppHandle,
   window: Window,
@@ -687,7 +683,6 @@ pub fn addresses_set_settings(
 
 /// Відповідь на «Зберегти адресу?»: `save` — зберегти (чи оновити збережену), інакше — не зараз.
 #[tauri::command]
-#[specta::specta]
 pub fn address_prompt_answer(
   app: AppHandle,
   window: Window,
@@ -724,7 +719,6 @@ pub fn address_prompt_answer(
 /// Користувач вибрав адресу `id` у списку над сайтом `label`: сторінка отримує її значення для полів своєї форми
 /// й заповнює їх, а фокус повертається в поле.
 #[tauri::command]
-#[specta::specta]
 pub fn address_autofill(
   app: AppHandle,
   window: Window,
@@ -770,7 +764,6 @@ fn synced_address(entry: &Address) -> Result<Vec<u8>, String> {
 
 /// Усі адреси облікового запису, зашифровані для синхронізації.
 #[tauri::command]
-#[specta::specta]
 pub async fn addresses_sync_items(app: AppHandle, window: Window) -> Result<SyncItems, String> {
   deny_guest(&window)?;
   let (book, mut cache, epoch, user, key, key_time) = {
@@ -807,7 +800,6 @@ pub async fn addresses_sync_items(app: AppHandle, window: Window) -> Result<Sync
 
 /// Записи з сервера: нові й змінені адреси — у книгу, видалені — геть. Зашифровані іншим ключем лишаються як є.
 #[tauri::command]
-#[specta::specta]
 pub fn addresses_sync_apply(
   app: AppHandle,
   window: Window,

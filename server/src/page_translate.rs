@@ -54,7 +54,6 @@ fn start_message(language: &str) -> Value {
 
 /// Перекладає сторінку на мову `language`, а без неї — повертає оригінал.
 #[tauri::command]
-#[specta::specta]
 pub fn page_translate(window: Window, label: String, language: Option<String>) -> Result<(), String> {
   let webview = window.get_webview(&label).ok_or_else(|| format!("No page with label {label}"))?;
   let message = match language.filter(|language| is_language(language) && language != AUTO) {

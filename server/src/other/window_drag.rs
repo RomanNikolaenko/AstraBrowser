@@ -4,7 +4,6 @@
 use tauri::Window;
 
 #[tauri::command]
-#[specta::specta]
 pub fn window_start_drag(window: Window) -> Result<(), String> {
   window.start_dragging().map_err(|error| error.to_string())
 }

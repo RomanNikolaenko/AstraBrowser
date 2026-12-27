@@ -70,7 +70,6 @@ pub fn app_name(scheme: &str) -> Option<String> {
 
 /// Відкриває посилання програмою, що в системі для нього вибрана (пошта для mailto: тощо).
 #[tauri::command]
-#[specta::specta]
 pub fn open_external(url: String) -> Result<(), String> {
   #[cfg(windows)]
   {
@@ -128,7 +127,6 @@ pub fn open_external(url: String) -> Result<(), String> {
 /// Програма для посилання `url`: її назва, якщо посилання можна відкрити; `None` — нема чим, тож і питати не варто
 /// (як у Chrome: посилання, якого жодна програма не знає, просто нічого не робить).
 #[tauri::command]
-#[specta::specta]
 pub fn external_app(url: String) -> Option<String> {
   let parsed = Url::parse(&url).ok()?;
   app_name(scheme_of(&parsed)?)

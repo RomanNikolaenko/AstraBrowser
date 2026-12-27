@@ -1,0 +1,5 @@
+# Одна версія Rust на комп'ютері й у збірках на GitHub: rustup ставить її сам за цим файлом.
+[toolchain]
+channel = "1.101.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

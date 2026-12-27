@@ -555,7 +555,6 @@ pub(crate) fn check_sync_owner(file: Option<&std::path::Path>, user: &str) -> Re
 
 /// Метадані ключа для початку проходу синхронізації — без читання й шифрування всіх сховищ.
 #[tauri::command]
-#[specta::specta]
 pub fn passwords_sync_key(app: AppHandle, window: Window) -> Result<SyncKeyInfo, String> {
   deny_guest(&window)?;
   let key = crate::auth::sync_key(&app);
@@ -570,7 +569,6 @@ pub(crate) fn open_item(key: &secure::SyncKey, envelope: &Envelope) -> Result<Ve
 
 /// Усі паролі облікового запису, зашифровані для синхронізації (і список «ніколи не зберігати» — записом `never`).
 #[tauri::command]
-#[specta::specta]
 pub async fn passwords_sync_items(app: AppHandle, window: Window) -> Result<SyncItems, String> {
   deny_guest(&window)?;
   let (vault, mut cache, epoch, user, key, key_time) = {
@@ -610,7 +608,6 @@ pub async fn passwords_sync_items(app: AppHandle, window: Window) -> Result<Sync
 
 /// Записи з сервера: нові й змінені паролі — у сховище, видалені — геть. Зашифровані іншим ключем лишаються як є.
 #[tauri::command]
-#[specta::specta]
 pub fn passwords_sync_apply(
   app: AppHandle,
   window: Window,
@@ -674,7 +671,6 @@ fn deny_guest(window: &Window) -> Result<(), String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn passwords_state(window: Window, passwords: State<'_, Passwords>) -> Result<PasswordsState, String> {
   if window.label().starts_with(GUEST_PREFIX) {
     return Ok(PasswordsState {
@@ -689,7 +685,6 @@ pub fn passwords_state(window: Window, passwords: State<'_, Passwords>) -> Resul
 /// Відповідь на «Зберегти пароль?»: save — зберегти (з тим ім'ям і паролем, що в полях вікна), never — більше не
 /// пропонувати для цього сайту, інше — не зараз.
 #[tauri::command]
-#[specta::specta]
 pub fn password_prompt_answer(
   app: AppHandle,
   window: Window,
@@ -721,7 +716,6 @@ pub fn password_prompt_answer(
 
 /// Сам пароль — щоб показати чи скопіювати його на сторінці «Паролі».
 #[tauri::command]
-#[specta::specta]
 pub fn password_reveal(window: Window, passwords: State<'_, Passwords>, id: String) -> Result<String, String> {
   deny_guest(&window)?;
   let vault = passwords.vault.lock().map_err(|error| error.to_string())?;
@@ -732,7 +726,6 @@ pub fn password_reveal(window: Window, passwords: State<'_, Passwords>, id: Stri
 
 /// Пароль, доданий вручну. Для сайту й імені, що вже є, — помилка (змінити наявний можна password_edit).
 #[tauri::command]
-#[specta::specta]
 pub fn password_add(
   app: AppHandle,
   window: Window,
@@ -763,7 +756,6 @@ pub fn password_add(
 
 /// Нове ім'я чи пароль збереженого запису; порожній пароль — пароль не змінюється.
 #[tauri::command]
-#[specta::specta]
 pub fn password_edit(
   app: AppHandle,
   window: Window,
@@ -802,7 +794,6 @@ pub fn password_edit(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn password_remove(app: AppHandle, window: Window, passwords: State<'_, Passwords>, id: String) -> Result<(), String> {
   deny_guest(&window)?;
   passwords.change(&app, |vault| {
@@ -813,7 +804,6 @@ pub fn password_remove(app: AppHandle, window: Window, passwords: State<'_, Pass
 
 /// Сайт знову може пропонувати зберегти пароль.
 #[tauri::command]
-#[specta::specta]
 pub fn passwords_never_remove(
   app: AppHandle,
   window: Window,
@@ -828,7 +818,6 @@ pub fn passwords_never_remove(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn passwords_set_settings(
   app: AppHandle,
   window: Window,

@@ -78,7 +78,7 @@ jobs:
     name: Rust (форматування й аудит)
     runs-on: ubuntu-latest
     env:
-      CARGO_AUDIT_VERSION: 0.22.2
+      CARGO_AUDIT_VERSION: 0.23.0
     defaults:
       run:
         working-directory: server
@@ -170,7 +170,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             server/target
-          key: cargo-ci-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('server/Cargo.lock') }}
+          key: cargo-ci-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('server/Cargo.lock', 'server/rust-toolchain.toml') }}
           restore-keys: cargo-ci-${{ runner.os }}-${{ matrix.cache }}-
 
       # generate_context! вбудовує зібраний інтерфейс (frontendDist): без нього Rust не компілюється.

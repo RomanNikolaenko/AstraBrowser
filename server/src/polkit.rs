@@ -8,10 +8,7 @@ use std::{
   sync::atomic::{AtomicU8, Ordering},
 };
 
-use gtk::{
-  gio,
-  glib::{self, ToVariant},
-};
+use gtk::{gio, glib, prelude::ToVariant};
 
 /// Дія polkit: підтвердити, що за комп'ютером власник облікового запису (auth_self — щоразу).
 const ACTION: &str = "com.astrabrowser.desktop.verify-identity";

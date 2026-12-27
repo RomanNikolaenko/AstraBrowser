@@ -17,7 +17,7 @@ use std::{
   },
 };
 
-use gtk::glib::{object::ObjectExt, Cast};
+use gtk::prelude::{Cast, ObjectExt};
 use tauri::{AppHandle, Manager, Url, Webview};
 use webkit2gtk::{
   DeviceInfoPermissionRequest, GeolocationPermissionRequest, MediaKeySystemPermissionRequest, NotificationPermissionRequest,

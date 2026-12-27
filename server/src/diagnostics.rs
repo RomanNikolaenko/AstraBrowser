@@ -152,14 +152,12 @@ fn failed_request(json: &str) -> Option<String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn diagnostics_enabled() -> bool {
   ENABLED.load(Ordering::Relaxed)
 }
 
 /// Вмикає чи вимикає журнал. Скрипт сторінки дістають вкладки, відкриті після цього.
 #[tauri::command]
-#[specta::specta]
 pub fn diagnostics_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
   let mark = mark(&app)?;
   if enabled {

@@ -48,7 +48,6 @@ fn forget_tried(label: &str) {
 /// тут, а не параметром вікна: розмір звичайного вікна з минулого запуску (tauri-plugin-window-state) розгортання
 /// знімає. Уже показане вікно (інтерфейс перезавантажився) лишається, яким було.
 #[tauri::command]
-#[specta::specta]
 pub fn window_reveal(window: Window) -> Result<(), String> {
   reveal(&window).map_err(|error| error.to_string())
 }

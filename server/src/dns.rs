@@ -259,14 +259,12 @@ fn write_local_state(path: &Path, settings: &Settings) {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn dns_settings(dns: State<'_, Dns>) -> DnsState {
   dns.state()
 }
 
 /// Новий вибір — у dns.json; у Windows діятиме після перезапуску браузера, у Linux — одразу.
 #[tauri::command]
-#[specta::specta]
 pub fn dns_set(app: AppHandle, dns: State<'_, Dns>, settings: Settings) -> Result<DnsState, String> {
   let needs_provider = matches!(settings.mode, Mode::Increased | Mode::Max);
   if needs_provider && settings.template().is_none() {
@@ -295,7 +293,6 @@ pub fn dns_set(app: AppHandle, dns: State<'_, Dns>, settings: Settings) -> Resul
 /// налаштування записуються, і головне вікно відкривається знову (вкладки інтерфейс відновить сам). Сам застосунок
 /// не виходить: так і обліковий запис лишається, і `tauri dev` не вважає застосунок закритим.
 #[tauri::command]
-#[specta::specta]
 pub async fn dns_restart(app: AppHandle) -> Result<(), String> {
   let dns = app.state::<Dns>();
   if dns.restarting.swap(true, Ordering::SeqCst) {

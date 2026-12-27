@@ -4,7 +4,6 @@
 use tauri::Window;
 
 #[tauri::command]
-#[specta::specta]
 pub fn window_fill_monitor(window: Window) -> Result<(), String> {
   let monitor = window.current_monitor().map_err(|error| error.to_string())?.ok_or("No monitor for the window")?;
   window.set_position(*monitor.position()).map_err(|error| error.to_string())?;

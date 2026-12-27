@@ -48,7 +48,6 @@ pub fn code() -> &'static str {
 
 /// Мова інтерфейсу змінилася (чи інтерфейс щойно запустився): `uk` чи `en`. Нею ж — і листи облікового запису.
 #[tauri::command]
-#[specta::specta]
 pub fn app_set_language(app: tauri::AppHandle, language: String) {
   ENGLISH.store(language == "en", Ordering::Relaxed);
   #[cfg(windows)]

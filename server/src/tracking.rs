@@ -33,7 +33,6 @@ use std::{
 use adblock::lists::FilterSet;
 use adblock::{
   lists::{ParseOptions, RuleTypes},
-  request::Request,
   Engine,
 };
 use serde::{Deserialize, Serialize};
@@ -209,7 +208,7 @@ impl Tracking {
   #[cfg_attr(not(windows), allow(dead_code))]
   pub fn check(&self, rules: &Rules, url: &str, source: &str, kind: &str, method: &str) -> Option<Category> {
     let engines = self.engines.read().ok()?;
-    let request = Request::new(url, source, kind, method).ok()?;
+    let request = crate::adblock::request(url, source, kind, method)?;
     Category::ALL
       .into_iter()
       .filter(|category| rules.blocks(*category))
@@ -419,7 +418,6 @@ pub fn start(app: &AppHandle) {
 /// Нові правила вікна (рівень, GPC, винятки, SmartScreen): запитам — одразу, вбудованому захисту WebView2, SmartScreen
 /// і скрипту GPC — для всіх сторінок вікна.
 #[tauri::command]
-#[specta::specta]
 pub fn tracking_set_rules(window: tauri::Window, rules: Rules) -> Result<(), String> {
   #[cfg(windows)]
   {

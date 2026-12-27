@@ -16,11 +16,9 @@ use std::{
   time::{Duration, Instant},
 };
 
-use gtk::glib::{
-  object::{ObjectExt, ObjectType},
-  subclass::signal::SignalId,
-  translate::IntoGlib,
-  Cast, StaticType,
+use gtk::{
+  glib::{subclass::signal::SignalId, translate::IntoGlib},
+  prelude::{Cast, ObjectExt, ObjectType, StaticType},
 };
 use tauri::{AppHandle, Manager, Webview};
 use webkit2gtk::{

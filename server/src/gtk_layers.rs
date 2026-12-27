@@ -1,8 +1,8 @@
 //! Сайти під інтерфейсом у вікні GTK (Linux) — як у Windows (webview2::send_to_back, set_input_region).
 //!
-//! Tauri на Linux кладе всі webview вікна стовпчиком у його GtkBox, тож сайт став би під інтерфейсом, а не на місці
-//! області вмісту. Тут вікно перебудовується: у GtkBox — GtkOverlay, у ньому знизу GtkFixed із сайтами на їхніх
-//! місцях, а над ними — інтерфейс на весь розмір. Прозорість тут не допоможе: GTK3 не змішує дочірні вікна, кожен
+//! Tauri на Linux кладе всі webview вікна в один GtkFixed (у його GtkBox), і сайт затуляв би панелі й меню інтерфейсу.
+//! Тут вікно перебудовується: у GtkBox — GtkOverlay, у ньому знизу той самий GtkFixed із сайтами на їхніх місцях, а
+//! над ним — інтерфейс на весь розмір. Прозорість тут не допоможе: GTK3 не змішує дочірні вікна, кожен
 //! піксель — одного з них. Тож інтерфейс обрізається формою: над сайтом його немає, крім відкритих панелей і меню, —
 //! там він і малюється, і ловить мишу, а решту бачить і отримує сайт під ним. Форму малювання GDK3 застосовує лише до
 //! рідних вікон X11 (XShape), тож вікна інтерфейсу стають рідними, а GTK працює через X11 (main.rs; у сеансі Wayland —
@@ -10,60 +10,43 @@
 //!
 //! Усе тут — у головному потоці (with_webview): віджети GTK між потоками не передаються.
 
-use gtk::{cairo, gdk, glib::Cast, prelude::*};
+use gtk::{cairo, gdk, prelude::*};
 use tauri::Webview;
 
 use crate::page_types::Area;
 
-/// Шари вікна, у якому інтерфейс `interface`: GtkFixed для сайтів (перебудовує вікно, якщо ще не перебудоване).
-fn layers(interface: &gtk::Widget) -> Option<gtk::Fixed> {
-  let parent = interface.parent()?;
-  if let Some(overlay) = parent.downcast_ref::<gtk::Overlay>() {
-    return overlay.child()?.downcast::<gtk::Fixed>().ok();
+/// Шар для сайту `page`: GtkFixed, у якому Tauri тримає webview вікна. Перший сайт вікна його перебудовує: інтерфейс
+/// (доти єдиний webview вікна) переходить із GtkFixed у GtkOverlay над ним.
+fn fixed_for(page: &gtk::Widget) -> Option<gtk::Fixed> {
+  let fixed = page.parent()?.downcast::<gtk::Fixed>().ok()?;
+  let parent = fixed.parent()?;
+  if parent.is::<gtk::Overlay>() {
+    return Some(fixed);
   }
   let vbox = parent.downcast::<gtk::Box>().ok()?;
+  let interface = fixed.children().into_iter().find(|child| child != page && child.is::<webkit2gtk::WebView>())?;
   let overlay = gtk::Overlay::new();
-  let fixed = gtk::Fixed::new();
+  fixed.remove(&interface);
+  vbox.remove(&fixed);
   overlay.add(&fixed);
-  vbox.remove(interface);
-  overlay.add_overlay(interface);
+  overlay.add_overlay(&interface);
+  // Розмір, який інтерфейсу задав Tauri у GtkFixed, тут був би найменшим — і не давав би зменшити вікно.
+  interface.set_size_request(-1, -1);
   interface.set_halign(gtk::Align::Fill);
   interface.set_valign(gtk::Align::Fill);
   vbox.pack_start(&overlay, true, true, 0);
-  overlay.show_all();
+  overlay.show();
   Some(fixed)
-}
-
-/// Шар для сайту `page`: GtkFixed, у якому він уже є, чи той, що в GtkBox його вікна (вікно перебудовується, якщо
-/// ще не перебудоване: інтерфейс — перший webview вікна, сайти Tauri додає після нього).
-fn fixed_for(page: &gtk::Widget) -> Option<gtk::Fixed> {
-  let parent = page.parent()?;
-  if let Ok(fixed) = parent.clone().downcast::<gtk::Fixed>() {
-    return Some(fixed);
-  }
-  let children = parent.downcast::<gtk::Box>().ok()?.children();
-  if let Some(overlay) = children.iter().find_map(|child| child.clone().downcast::<gtk::Overlay>().ok()) {
-    return overlay.child()?.downcast::<gtk::Fixed>().ok();
-  }
-  let interface = children.into_iter().find(|child| child != page && child.is::<webkit2gtk::WebView>())?;
-  layers(&interface)
 }
 
 /// Сайт — у шар під інтерфейсом, на місце `bounds` (логічні пікселі вікна).
 pub fn adopt(page: &Webview, bounds: Area) -> tauri::Result<()> {
   page.with_webview(move |platform| {
     let view: gtk::Widget = platform.inner().upcast();
-    let Some(fixed) = fixed_for(&view) else {
-      log::warn!("gtk_layers: немає шару для сайту (батько — {:?})", view.parent().map(|parent| parent.type_().name()));
-      return;
-    };
-    if view.parent().as_ref() != Some(fixed.upcast_ref::<gtk::Widget>()) {
-      if let Some(parent) = view.parent().and_then(|parent| parent.downcast::<gtk::Container>().ok()) {
-        parent.remove(&view);
-      }
-      fixed.put(&view, 0, 0);
+    match fixed_for(&view) {
+      Some(fixed) => move_to(&fixed, &view, &bounds),
+      None => log::warn!("gtk_layers: немає шару для сайту (батько — {:?})", view.parent().map(|parent| parent.type_().name())),
     }
-    move_to(&fixed, &view, &bounds);
   })
 }
 

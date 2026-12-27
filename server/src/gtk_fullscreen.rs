@@ -13,11 +13,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use gtk::{
-  gdk,
-  glib::{self, Cast},
-  prelude::*,
-};
+use gtk::{gdk, glib, prelude::*};
 use tauri::{Manager, Webview};
 use webkit2gtk::WebViewExt;
 

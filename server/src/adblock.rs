@@ -186,7 +186,7 @@ impl AdBlock {
     let Some(engine) = self.engine() else {
       return Verdict::Allow;
     };
-    let Ok(request) = Request::new(url, source, kind, method) else {
+    let Some(request) = request(url, source, kind, method) else {
       return Verdict::Allow;
     };
     let result = engine.check_network_request(&request);
@@ -256,6 +256,13 @@ impl AdBlock {
     }
     self.set_engine(engine);
   }
+}
+
+/// Запит для рушія. Сторінка без хоста (about:blank, data:…) — невідоме джерело: запит з неї вважається стороннім, а не
+/// лишається без перевірки (Request::new такої адреси не приймає).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn request(url: &str, source: &str, kind: &str, method: &str) -> Option<Request> {
+  Request::new(url, source, kind, method).or_else(|_| Request::new(url, "", kind, method)).ok()
 }
 
 fn is_disabled(sites: &BTreeSet<String>, host: &str) -> bool {
@@ -739,14 +746,12 @@ fn redirect_resources(src: &str) -> Result<Vec<Resource>, String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn adblock_status(adblock: State<'_, AdBlock>) -> Status {
   adblock.status()
 }
 
 /// Вмикає чи вимикає блокування на всіх сайтах; відкриті сторінки побачать зміну після перезавантаження.
 #[tauri::command]
-#[specta::specta]
 pub fn adblock_set_enabled(app: AppHandle, adblock: State<'_, AdBlock>, enabled: bool) -> Result<(), String> {
   adblock.change(|settings| settings.enabled = enabled)?;
   broadcast(&app);
@@ -756,7 +761,6 @@ pub fn adblock_set_enabled(app: AppHandle, adblock: State<'_, AdBlock>, enabled:
 /// Вимикає блокування на сайті `site` (хост сторінки) і його піддоменах або знову вмикає —
 /// тоді прибираються й винятки для ширших доменів, що його накривають (example.com для news.example.com).
 #[tauri::command]
-#[specta::specta]
 pub fn adblock_set_site_enabled(app: AppHandle, adblock: State<'_, AdBlock>, site: String, enabled: bool) -> Result<(), String> {
   let site = normalize_site(&site).ok_or_else(|| format!("Invalid site: {site}"))?;
   adblock.change(|settings| {
@@ -772,7 +776,6 @@ pub fn adblock_set_site_enabled(app: AppHandle, adblock: State<'_, AdBlock>, sit
 
 /// Оновлює списки зараз, не чекаючи чотирьох днів.
 #[tauri::command]
-#[specta::specta]
 pub fn adblock_update(app: AppHandle) {
   thread::spawn(move || refresh(&app));
 }
@@ -1034,6 +1037,10 @@ async function trustedSetCookie(name = '') {
 
     assert!(matches!(adblock.check("https://ads.example/banner.png", "https://example.org/", "image", "GET"), Verdict::Block));
     assert!(matches!(adblock.check("https://example.org/logo.png", "https://example.org/", "image", "GET"), Verdict::Allow));
+    // Реклама у фреймі без адреси чи на сторінці з даних — теж.
+    for source in ["", "about:blank", "about:srcdoc", "null", "data:text/html,x"] {
+      assert!(matches!(adblock.check("https://ads.example/banner.png", source, "image", "GET"), Verdict::Block), "{source}");
+    }
     match adblock.check("https://cdn.example/tracker.js", "https://example.org/", "script", "GET") {
       Verdict::Replace { mime, body } => {
         assert_eq!((mime.as_str(), body.as_slice()), ("application/javascript", b"(function(){})();".as_slice()))

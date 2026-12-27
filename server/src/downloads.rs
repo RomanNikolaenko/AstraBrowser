@@ -244,7 +244,6 @@ pub struct SavePath {
 
 /// Відповідь на «куди зберегти»: зберегти туди, куди вибрали, чи скасувати завантаження (None).
 #[tauri::command]
-#[specta::specta]
 pub fn download_resolve(
   app: AppHandle,
   downloads: State<'_, Downloads>,
@@ -276,7 +275,6 @@ pub fn download_resolve(
 
 /// Чи є вже в теці `folder` файл `file_name` — для вікна «куди зберегти», коли файлу дали іншу назву.
 #[tauri::command]
-#[specta::specta]
 pub fn downloads_file_exists(folder: String, file_name: String) -> bool {
   // Лише назва файла, без шляхів: питають саме про цю теку.
   is_valid_file_name(&file_name) && Path::new(&folder).join(&file_name).is_file()
@@ -285,7 +283,6 @@ pub fn downloads_file_exists(folder: String, file_name: String) -> bool {
 /// Вікно «Зберегти як» системи лише для одного завантаження: у ньому видно файли теки, можна дати свою назву чи
 /// вибрати наявний файл, щоб замінити його (заміну система підтверджує сама). Налаштування не змінюються.
 #[tauri::command]
-#[specta::specta]
 pub async fn downloads_save_as(
   app: AppHandle,
   window: Window,
@@ -326,14 +323,12 @@ pub async fn downloads_save_as(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn downloads_settings(app: AppHandle, downloads: State<'_, Downloads>) -> DownloadSettings {
   downloads.status(&app)
 }
 
 /// Вибір своєї теки для завантажень (вікно вибору теки Windows).
 #[tauri::command]
-#[specta::specta]
 pub async fn downloads_choose_folder(app: AppHandle, window: Window) -> Result<DownloadSettings, String> {
   let downloads = app.state::<Downloads>();
   let mut dialog =
@@ -355,14 +350,12 @@ pub async fn downloads_choose_folder(app: AppHandle, window: Window) -> Result<D
 
 /// Знову «Завантаження» Windows.
 #[tauri::command]
-#[specta::specta]
 pub fn downloads_reset_folder(app: AppHandle, downloads: State<'_, Downloads>) -> Result<DownloadSettings, String> {
   downloads.change(|settings| settings.folder = None)?;
   Ok(apply(&app))
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn downloads_set_ask(app: AppHandle, downloads: State<'_, Downloads>, ask: bool) -> Result<DownloadSettings, String> {
   downloads.change(|settings| settings.ask = ask)?;
   Ok(apply(&app))
@@ -370,7 +363,6 @@ pub fn downloads_set_ask(app: AppHandle, downloads: State<'_, Downloads>, ask: b
 
 /// Відкриває теку завантажень у Провіднику.
 #[tauri::command]
-#[specta::specta]
 pub fn downloads_open_folder(app: AppHandle, downloads: State<'_, Downloads>) -> Result<(), String> {
   let folder = downloads.folder(&app).ok_or(crate::i18n::text("Немає теки для завантажень", "No downloads folder"))?;
   #[cfg(windows)]
@@ -380,7 +372,6 @@ pub fn downloads_open_folder(app: AppHandle, downloads: State<'_, Downloads>) ->
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn download_cancel(app: AppHandle, id: u64) -> Result<(), String> {
   #[cfg(windows)]
   return app.run_on_main_thread(move || webview2::cancel_download(id)).map_err(|error| error.to_string());
@@ -390,7 +381,6 @@ pub fn download_cancel(app: AppHandle, id: u64) -> Result<(), String> {
 
 /// Відкриває файл програмою, що стоїть для нього в системі (як подвійний клік у Провіднику).
 #[tauri::command]
-#[specta::specta]
 pub fn download_open(path: String) -> Result<(), String> {
   let path = Path::new(&path);
   if !path.is_file() {
@@ -412,7 +402,6 @@ pub fn download_open(path: String) -> Result<(), String> {
 
 /// Показує файл виділеним у його теці; якщо файла вже немає — просто теку.
 #[tauri::command]
-#[specta::specta]
 pub fn download_show(path: String) -> Result<(), String> {
   let path = Path::new(&path);
   // Linux: тека у файловому менеджері (виділити файл xdg-open не вміє).

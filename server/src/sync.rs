@@ -48,7 +48,6 @@ fn deny_guest(window: &Window) -> Result<(), AuthError> {
 /// Записи з номером ревізії, більшим за `after`, — за порядком ревізій, не більше сторінки. `collection` — лише
 /// записи цієї колекції (наприклад, паролі наново після зміни пароля облікового запису).
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_pull(
   app: AppHandle,
   window: Window,
@@ -78,7 +77,6 @@ pub async fn sync_pull(
 
 /// Змінені записи на сервер. Повертає ті, що сервер відхилив, бо в нього новіші, — з його версією.
 #[tauri::command]
-#[specta::specta]
 pub async fn sync_push(app: AppHandle, window: Window, items: Vec<SyncRow>) -> Result<Vec<SyncRow>, AuthError> {
   deny_guest(&window)?;
   auth::blocking(move || {
