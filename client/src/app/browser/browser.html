@@ -8,6 +8,10 @@
         [class.tab--active]="tab.id === activeTabId()"
         [class.tab--audio]="tab.site?.audible || tab.site?.muted"
         [class.tab--pinned]="tab.pinned"
+        [class.tab--split]="splitSide(tab)"
+        [class.tab--split-first]="splitSide(tab) === 'first'"
+        [class.tab--split-second]="splitSide(tab) === 'second'"
+        [class.tab--split-shown]="shownTabs().length > 1 && shownTabs().includes(tab)"
         [class.tab--drop-before]="dropIndex() === index"
         [class.tab--drop-after]="dropIndex() === tabs().length && index === tabs().length - 1"
         [style.max-width.px]="tab.pinned ? null : lockedTabWidth()"
@@ -120,6 +124,18 @@
         <app-icon [icon]="stoppable() ? 'close' : 'reload'" />
       </button>
       <app-reload-menu (reload)="reloadWith($event)" />
+      <!-- Паралельний перегляд: значок показує, яка половина активна, а меню — що з ними зробити. -->
+      @if (activeSplit(); as split) {
+        <button
+          class="toolbar__button toolbar__button--split"
+          type="button"
+          [attr.aria-label]="'Паралельний перегляд' | t"
+          [title]="'Паралельний перегляд' | t"
+          popovertarget="split-menu">
+          <app-icon [icon]="splitIcon()" />
+        </button>
+        <app-split-menu [stacked]="split.stacked" (action)="runSplit($event, split)" />
+      }
     </div>
 
     <app-input
@@ -314,91 +330,141 @@
 <div
   class="viewport"
   #viewport
-  [class.viewport--docked]="findOpen() && activeTab().page === 'web'"
+  [class.viewport--docked]="findOpen() && (activeTab().page === 'web' || activeSplit())"
   (wheel)="onViewportWheel($event)">
-  <div class="content" #content [style.zoom]="zoom() / 100">
+  <div
+    class="panes"
+    [class.panes--split]="activeSplit()"
+    [class.panes--stacked]="activeSplit()?.stacked"
+    [style.--split-ratio]="activeSplit()?.ratio">
     <!--
-      Внутрішні сторінки, крім нової вкладки, — окремими частинами: запуск їх не чекає, а вантажаться вони з диска,
-      щойно сторінку відкрили.
+      Видимі вкладки: активна чи обидві половини паралельного перегляду. Кожна — за id: нова вкладка отримує свій
+      порожній пошук і при переході між новими вкладками.
     -->
-    @switch (activeTab().page) {
-      @case ('web') {
-        @if (activeTab().site?.crashed; as failure) {
-          <app-page-crashed [failure]="failure" (wait)="waitForPage()" (reload)="recoverPage()" />
-        }
-      }
-      @case ('history') {
-        @defer (on immediate) {
-          <app-history-page (openUrl)="openLink($event)" (openUrlInNewTab)="openLinkInNewTab($event)" />
-        }
-      }
-      @case ('downloads') {
-        @defer (on immediate) {
-          <app-downloads-page />
-        }
-      }
-      @case ('bookmarks') {
-        @defer (on immediate) {
-          <app-bookmarks-page (openUrl)="openLink($event)" (openUrlInNewTab)="openLinkInNewTab($event)" />
-        }
-      }
-      @case ('passwords') {
-        @defer (on immediate) {
-          <app-passwords-page />
-        }
-      }
-      @case ('addresses') {
-        @defer (on immediate) {
-          <app-addresses-page />
-        }
-      }
-      @case ('cards') {
-        @defer (on immediate) {
-          <app-cards-page />
-        }
-      }
-      @case ('notes') {
-        @defer (on immediate) {
-          <app-notes-page />
-        }
-      }
-      @case ('profile') {
-        @defer (on immediate) {
-          <app-profile-page />
-        }
-      }
-      @case ('personalization') {
-        @defer (on immediate) {
-          <app-personalization-page />
-        }
-      }
-      @case ('extensions') {
-        @defer (on immediate) {
-          <app-extensions-page />
-        }
-      }
-      @case ('settings') {
-        @defer (on immediate) {
-          <app-settings-page />
-        }
-      }
-      @case ('help') {
-        @defer (on immediate) {
-          <app-help-page />
-        }
-      }
-      @default {
-        <!-- Своя сторінка для кожної нової вкладки (за id): автофокус і порожній пошук — і при переході між ними. -->
-        @for (tab of [activeTab()]; track tab.id) {
-          <app-new-tab (searched)="navigate($event)" />
-        }
+    @for (tab of shownTabs(); track tab.id) {
+      <div
+        class="pane"
+        [class.pane--active]="tab.id === activeTabId()"
+        [class.pane--site]="isSiteUnder(tab)"
+        [attr.data-tab]="tab.id"
+        (pointerdown)="activatePane(tab)"
+        (focusin)="activatePane(tab)">
+        <div class="content" #content [style.zoom]="(tab.zoom ?? 100) / 100">
+          <!--
+            Внутрішні сторінки, крім нової вкладки, — окремими частинами: запуск їх не чекає, а вантажаться вони з
+            диска, щойно сторінку відкрили.
+          -->
+          @switch (tab.page) {
+            @case ('web') {
+              @if (tab.site?.crashed; as failure) {
+                <app-page-crashed [failure]="failure" (wait)="waitForPage()" (reload)="recoverPage()" />
+              }
+            }
+            @case ('history') {
+              @defer (on immediate) {
+                <app-history-page (openUrl)="openLink($event)" (openUrlInNewTab)="openLinkInNewTab($event)" />
+              }
+            }
+            @case ('downloads') {
+              @defer (on immediate) {
+                <app-downloads-page />
+              }
+            }
+            @case ('bookmarks') {
+              @defer (on immediate) {
+                <app-bookmarks-page (openUrl)="openLink($event)" (openUrlInNewTab)="openLinkInNewTab($event)" />
+              }
+            }
+            @case ('passwords') {
+              @defer (on immediate) {
+                <app-passwords-page />
+              }
+            }
+            @case ('addresses') {
+              @defer (on immediate) {
+                <app-addresses-page />
+              }
+            }
+            @case ('cards') {
+              @defer (on immediate) {
+                <app-cards-page />
+              }
+            }
+            @case ('notes') {
+              @defer (on immediate) {
+                <app-notes-page />
+              }
+            }
+            @case ('profile') {
+              @defer (on immediate) {
+                <app-profile-page />
+              }
+            }
+            @case ('personalization') {
+              @defer (on immediate) {
+                <app-personalization-page />
+              }
+            }
+            @case ('extensions') {
+              @defer (on immediate) {
+                <app-extensions-page />
+              }
+            }
+            @case ('settings') {
+              @defer (on immediate) {
+                <app-settings-page />
+              }
+            }
+            @case ('help') {
+              @defer (on immediate) {
+                <app-help-page />
+              }
+            }
+            @default {
+              <app-new-tab (searched)="navigate($event)" />
+            }
+          }
+        </div>
+      </div>
+      @if ($first && activeSplit(); as split) {
+        <div
+          class="panes__divider"
+          role="separator"
+          tabindex="0"
+          [class.panes__divider--dragging]="resizingSplit()"
+          [attr.aria-label]="'Межа між половинами' | t"
+          [attr.aria-orientation]="split.stacked ? 'horizontal' : 'vertical'"
+          [attr.aria-valuenow]="splitPercent(split)"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          (pointerdown)="startResize($event)"
+          (pointermove)="resizeSplit($event)"
+          (pointerup)="endResize()"
+          (pointercancel)="endResize()"
+          (lostpointercapture)="endResize()"
+          (dblclick)="setSplitRatio(split, 0.5)"
+          (keydown)="onDividerKeydown($event, split)"></div>
       }
     }
   </div>
 
+  <!-- Вкладку тягнуть до краю: тут вона стане половиною паралельного перегляду. -->
+  @for (drop of dropEdges(); track drop.edge) {
+    <div
+      class="split-drop"
+      [class.split-drop--over]="drop.edge === dropEdge()"
+      [style.left.%]="drop.area.x"
+      [style.top.%]="drop.area.y"
+      [style.width.%]="drop.area.width"
+      [style.height.%]="drop.area.height">
+      <app-icon class="split-drop__icon" icon="plus" />
+      <span class="split-drop__text">{{ 'Паралельний перегляд' | t }}</span>
+    </div>
+  }
+
   @if (findOpen()) {
     <app-find-bar
-      [root]="content"
+      [root]="activeContent() ?? viewport"
       [finder]="activeTab().page === 'web' ? findOnPage : undefined"
       (closed)="findOpen.set(false)" />
   }

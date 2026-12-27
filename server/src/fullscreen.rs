@@ -761,7 +761,7 @@ fn leave(page: &Webview) {
   // Сайт зараз піде під інтерфейс, а той ще не знає: до його нового регіону мишу ловить увесь інтерфейс — інакше на
   // мить зникла б і панель інструментів.
   if let Some(interface) = window.get_webview(window.label()) {
-    let _ = crate::webview2::set_input_region(&interface, None, Vec::new(), 1.0);
+    let _ = crate::webview2::set_input_region(&interface, Vec::new(), Vec::new(), 1.0);
   }
   let (site, bounds) = (item.site, item.bounds);
   let restore_site = || {

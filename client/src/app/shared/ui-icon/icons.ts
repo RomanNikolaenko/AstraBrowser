@@ -65,9 +65,14 @@ import shieldCheckSvg from '../../../assets/icons/shield-check.svg';
 import shieldOffSvg from '../../../assets/icons/shield-off.svg';
 import slidersSvg from '../../../assets/icons/sliders.svg';
 import sparkleSvg from '../../../assets/icons/sparkle.svg';
+import splitBottomSvg from '../../../assets/icons/split-bottom.svg';
+import splitLeftSvg from '../../../assets/icons/split-left.svg';
+import splitRightSvg from '../../../assets/icons/split-right.svg';
+import splitTopSvg from '../../../assets/icons/split-top.svg';
 import starSvg from '../../../assets/icons/star.svg';
 import starFilledSvg from '../../../assets/icons/star-filled.svg';
 import sunSvg from '../../../assets/icons/sun.svg';
+import swapSvg from '../../../assets/icons/swap.svg';
 import tabPlusSvg from '../../../assets/icons/tab-plus.svg';
 import translateSvg from '../../../assets/icons/translate.svg';
 import trashSvg from '../../../assets/icons/trash.svg';
@@ -146,9 +151,14 @@ export const ICONS: Readonly<Record<string, string>> = {
   'shield-off': shieldOffSvg,
   sliders: slidersSvg,
   sparkle: sparkleSvg,
+  'split-bottom': splitBottomSvg,
+  'split-left': splitLeftSvg,
+  'split-right': splitRightSvg,
+  'split-top': splitTopSvg,
   star: starSvg,
   'star-filled': starFilledSvg,
   sun: sunSvg,
+  swap: swapSvg,
   'tab-plus': tabPlusSvg,
   translate: translateSvg,
   trash: trashSvg,

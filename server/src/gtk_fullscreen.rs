@@ -54,7 +54,7 @@ pub fn watch(page: &Webview, report: impl Fn(bool) + Send + 'static) -> tauri::R
           // Інтерфейс — увесь «під сайтом»: форма порожня, тож його не видно й миша йде до сайту.
           if let Some(interface) = &interface {
             let area = Area { x: 0.0, y: 0.0, width: f64::from(width), height: f64::from(height) };
-            let _ = crate::gtk_layers::set_input_region(interface, Some(area), Vec::new());
+            let _ = crate::gtk_layers::set_input_region(interface, vec![area], Vec::new());
           }
         }
         report(true);

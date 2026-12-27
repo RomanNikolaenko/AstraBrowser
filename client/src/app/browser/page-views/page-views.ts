@@ -74,6 +74,7 @@ export interface PageContextEvent {
   readonly label: string;
   readonly action:
     | 'open-link-tab'
+    | 'open-link-split'
     | 'open-link-window'
     | 'open-link-private'
     | 'open-image-tab'
@@ -183,9 +184,15 @@ export interface PageShortcutEvent {
     | 'reopen-tab'
     | 'screenshot'
     | 'view-source'
+    | 'split'
     | 'zoom-in'
     | 'zoom-out'
     | 'zoom-reset';
+}
+
+/** Фокус перейшов у сайт: у паралельному перегляді ця половина стає активною. */
+export interface PageFocusEvent {
+  readonly label: string;
 }
 
 /** Користувач увійшов на сайт — «Зберегти пароль?» (server/src/passwords.rs). */
@@ -261,6 +268,7 @@ interface PageEvents {
   'page://permission': PagePermissionEvent;
   'page://context': PageContextEvent;
   'page://shortcut': PageShortcutEvent;
+  'page://focus': PageFocusEvent;
   'page://password-prompt': PagePasswordPromptEvent;
   'page://passwords-manage': PagePasswordsManageEvent;
   'page://address-prompt': PageAddressPromptEvent;
@@ -358,11 +366,11 @@ export class PageViews {
   }
 
   /**
-   * Де інтерфейс вікна ловить мишу (server/src/webview2.rs, set_input_region): поза сторінкою `page`, а над нею — лише
-   * в `keep` (панелі над сайтом). `page` null — увесь інтерфейс.
+   * Де інтерфейс вікна ловить мишу (server/src/webview2.rs, set_input_region): поза видимими сторінками `pages`, а над
+   * ними — лише в `keep` (панелі над сайтом). Без сторінок — увесь інтерфейс.
    */
-  async setInputRegion(page: PageBounds | null, keep: readonly PageBounds[]): Promise<void> {
-    await commands.interfaceSetInputRegion(page, [...keep]);
+  async setInputRegion(pages: readonly PageBounds[], keep: readonly PageBounds[]): Promise<void> {
+    await commands.interfaceSetInputRegion([...pages], [...keep]);
   }
 
   /** Вивести сайт із повного екрана (server/src/fullscreen.rs): вікно й webview — як були до нього. */

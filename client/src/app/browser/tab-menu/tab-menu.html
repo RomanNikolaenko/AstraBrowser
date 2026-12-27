@@ -30,6 +30,35 @@
       </li>
     }
     <li class="tab-menu__separator" role="separator"></li>
+    @if (target().split; as split) {
+      <li role="none">
+        <button #item class="tab-menu__item" type="button" role="menuitem" (click)="run('separate')">
+          {{ 'Роз’єднати половини' | t }}
+        </button>
+      </li>
+      <li role="none">
+        <button #item class="tab-menu__item" type="button" role="menuitem" (click)="run('swap')">
+          {{ 'Поміняти половини місцями' | t }}
+        </button>
+      </li>
+      <li role="none">
+        <button #item class="tab-menu__item" type="button" role="menuitem" (click)="run('arrange')">
+          {{ split.stacked ? ('Поставити половини поряд' | t) : ('Поставити одну над одною' | t) }}
+        </button>
+      </li>
+    } @else if (target().active) {
+      <li role="none">
+        <button #item class="tab-menu__item" type="button" role="menuitem" (click)="run('split')">
+          <span>{{ 'Паралельний перегляд' | t }}</span><span class="tab-menu__shortcut">Shift+Alt+N</span>
+        </button>
+      </li>
+    } @else if (target().splittable) {
+      <li role="none">
+        <button #item class="tab-menu__item" type="button" role="menuitem" (click)="run('split')">
+          {{ 'Паралельно з поточною вкладкою' | t }}
+        </button>
+      </li>
+    }
     <li role="none">
       <button
         #item
@@ -53,7 +82,7 @@
         class="tab-menu__item"
         type="button"
         role="menuitem"
-        [disabled]="!target().others"
+        [disabled]="!target().closable"
         (click)="run('close-others')">
         {{ 'Закрити інші вкладки' | t }}
       </button>

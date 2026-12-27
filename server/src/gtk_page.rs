@@ -487,11 +487,22 @@ pub fn watch_close_requested(webview: &Webview, closed: impl Fn() + Send + 'stat
   })
 }
 
+/// Фокус перейшов у сайт (клік, Tab) — `focused()`: у паралельному перегляді ця половина стає активною.
+pub fn watch_focus(webview: &Webview, focused: impl Fn() + Send + 'static) -> tauri::Result<()> {
+  webview.with_webview(move |platform| {
+    let view: webkit2gtk::WebView = platform.inner();
+    gtk::prelude::WidgetExt::connect_focus_in_event(&view, move |_, _| {
+      focused();
+      glib::Propagation::Proceed
+    });
+  })
+}
+
 // --- Гарячі клавіші ---
 
 /// Гарячі клавіші браузера, натиснуті, поки фокус у сайті: самі клавіші отримує webview сайту, тож вони
 /// перехоплюються тут (сайт їх не бачить). Ті самі, що у Windows, — інтерфейсу (`report(shortcut)`): Ctrl+Tab
-/// (`next-tab`), Ctrl+Shift+Tab (`previous-tab`), Ctrl+Shift+T (`reopen-tab`) і масштаб: Ctrl+= чи Ctrl++ (`zoom-in`),
+/// (`next-tab`), Ctrl+Shift+Tab (`previous-tab`), Ctrl+Shift+T (`reopen-tab`), Shift+Alt+N (`split`) і масштаб: Ctrl+= чи Ctrl++ (`zoom-in`),
 /// Ctrl+− (`zoom-out`), Ctrl+0 (`zoom-reset`), Ctrl+Shift+S (`screenshot`). Коду сторінки (Ctrl+U) WebKitGTK не показує.
 /// А те, що WebView2 робить сам, а WebKitGTK — ні, — тут: F5 і Ctrl+R (оновити), Ctrl+F5 і Ctrl+Shift+R (оновити без
 /// кешу), Alt+← і Alt+→ (назад і вперед), F12 і Ctrl+Shift+I (інструменти розробника).
@@ -545,6 +556,7 @@ fn shortcut(event: &gdk::EventKey) -> Option<Shortcut> {
     return match (control, shift) {
       (false, false) if is(&[key::Left, key::KP_Left]) => Some(Shortcut::Back),
       (false, false) if is(&[key::Right, key::KP_Right]) => Some(Shortcut::Forward),
+      (false, true) if is(&[key::n]) => Some(Shortcut::Interface("split")),
       _ => None,
     };
   }

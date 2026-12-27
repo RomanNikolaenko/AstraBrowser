@@ -1,0 +1,17 @@
+<app-popover class="split-menu" popoverId="split-menu" align="start" caret>
+  <ul class="split-menu__list" [attr.aria-label]="'Паралельний перегляд' | t">
+    @for (item of items(); track item.action) {
+      <li>
+        <button
+          class="split-menu__item"
+          type="button"
+          popovertarget="split-menu"
+          popovertargetaction="hide"
+          (click)="action.emit(item.action)">
+          <app-icon class="split-menu__icon" [icon]="item.icon" />
+          <span>{{ item.label | t }}</span>
+        </button>
+      </li>
+    }
+  </ul>
+</app-popover>

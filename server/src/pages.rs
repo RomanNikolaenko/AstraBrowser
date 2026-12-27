@@ -121,6 +121,12 @@ struct ShortcutEvent {
   shortcut: &'static str,
 }
 
+/// Фокус перейшов у сайт.
+#[derive(Clone, Serialize, specta::Type)]
+struct FocusEvent {
+  label: String,
+}
+
 /// Скільки запитів блокувальник реклами відсік на поточній сторінці вкладки.
 #[cfg(windows)]
 #[derive(Clone, Serialize, specta::Type)]
@@ -771,6 +777,15 @@ pub async fn page_open(
   })
   .map_err(|error| error.to_string())?;
 
+  // Клацнули в сайт — у паралельному перегляді активною стає його половина.
+  engine::watch_focus(&webview, {
+    let (app, ui, label) = (app.clone(), ui.clone(), label.clone());
+    move || {
+      let _ = app.emit_to(&ui, "page://focus", FocusEvent { label: label.clone() });
+    }
+  })
+  .map_err(|error| error.to_string())?;
+
   // Tab з кінця сайту — назад в інтерфейс (у Linux фокус між webview і так переводить GTK).
   #[cfg(windows)]
   webview2::watch_focus_leaving(&webview).map_err(|error| error.to_string())?;
@@ -893,25 +908,28 @@ pub fn page_set_visible(window: Window, label: String, visible: bool) -> Result<
   crate::fullscreen::keep_shown(&label);
   // Показаний сайт — над рештою сайтів вікна (під інтерфейсом). Кожен новий лягає в самий низ, тож вкладку, відкриту
   // пізніше за попередню, інакше було б видно, лише коли та сховається (інтерфейс ховає її вже після показу нової).
+  // Сайт на весь екран — над інтерфейсом, там він і лишається.
   #[cfg(windows)]
-  for other in window.webviews().into_iter().filter(|other| other.label() != label && other.label().starts_with(PAGE_PREFIX)) {
-    let _ = webview2::send_to_back(&other);
+  if !crate::fullscreen::holds(&label) {
+    if let Some(interface) = window.get_webview(window.label()) {
+      let _ = webview2::raise_under(&webview, &interface);
+    }
   }
   webview.show().map_err(|error| error.to_string())
 }
 
-/// Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза сторінкою, а над нею — лише відкриті панелі й
-/// вікна. `page: None` — увесь інтерфейс.
+/// Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза видимими сторінками `pages`, а над ними — лише
+/// відкриті панелі й вікна. Без сторінок — увесь інтерфейс.
 #[tauri::command]
-pub fn interface_set_input_region(webview: Webview, page: Option<Area>, keep: Vec<Area>) -> Result<(), String> {
+pub fn interface_set_input_region(webview: Webview, pages: Vec<Area>, keep: Vec<Area>) -> Result<(), String> {
   #[cfg(windows)]
   {
     let scale = webview.window().scale_factor().map_err(|error| error.to_string())?;
-    webview2::set_input_region(&webview, page, keep, scale).map_err(|error| error.to_string())
+    webview2::set_input_region(&webview, pages, keep, scale).map_err(|error| error.to_string())
   }
   #[cfg(target_os = "linux")]
   {
-    crate::gtk_layers::set_input_region(&webview, page, keep).map_err(|error| error.to_string())
+    crate::gtk_layers::set_input_region(&webview, pages, keep).map_err(|error| error.to_string())
   }
 }
 

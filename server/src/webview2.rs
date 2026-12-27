@@ -25,9 +25,9 @@ use webview2_com::{
   take_pwstr, AcceleratorKeyPressedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
   BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
   ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler, FaviconChangedEventHandler,
-  GetCookiesCompletedHandler, GetFaviconCompletedHandler, GetNonDefaultPermissionSettingsCompletedHandler,
-  HistoryChangedEventHandler, IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler,
-  Microsoft::Web::WebView2::Win32::*, MoveFocusRequestedEventHandler, NavigationStartingEventHandler,
+  FocusChangedEventHandler, GetCookiesCompletedHandler, GetFaviconCompletedHandler,
+  GetNonDefaultPermissionSettingsCompletedHandler, HistoryChangedEventHandler, IsDocumentPlayingAudioChangedEventHandler,
+  IsMutedChangedEventHandler, Microsoft::Web::WebView2::Win32::*, MoveFocusRequestedEventHandler, NavigationStartingEventHandler,
   SetPermissionStateCompletedHandler, SourceChangedEventHandler, StateChangedEventHandler, WebMessageReceivedEventHandler,
   WebResourceRequestedEventHandler,
 };
@@ -94,32 +94,54 @@ pub fn send_to_back(webview: &Webview) -> tauri::Result<()> {
   })
 }
 
+/// Сайт — найвище серед сайтів вікна, просто під його інтерфейсом. Решту не чіпає: у паралельному перегляді видно два
+/// сайти, і показ другого не має ховати перший під вкладку, що от-от сховається.
+pub fn raise_under(webview: &Webview, interface: &Webview) -> tauri::Result<()> {
+  let page = webview.clone();
+  interface.with_webview(move |platform| {
+    let mut above = HWND::default();
+    if unsafe { platform.controller().ParentWindow(&mut above) }.is_err() {
+      return;
+    }
+    let above = above.0 as isize;
+    let _ = page.with_webview(move |platform| {
+      let mut window = HWND::default();
+      if unsafe { platform.controller().ParentWindow(&mut window) }.is_ok() {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        let _ = unsafe { SetWindowPos(window, Some(HWND(above as _)), 0, 0, 0, 0, flags) };
+      }
+    });
+  })
+}
+
 /// Де інтерфейс ловить мишу. Над сайтом він прозорий, але WebView2 забирає кліки на всій своїй площі, тож із регіону
-/// його вікна вирізається сторінка (`page`), а лишаються відкриті над нею панелі й вікна (`keep`). `page: None` —
-/// увесь інтерфейс (сайту не видно чи над ним модальне вікно).
+/// його вікна вирізаються видимі сторінки (`pages`: одна чи дві в паралельному перегляді), а лишаються відкриті над
+/// ними панелі й вікна (`keep`). Без сторінок — увесь інтерфейс (сайту не видно чи над ним модальне вікно).
 ///
 /// Регіон — із запасом довкола вікна: коли вікно росте, нова частина інтерфейсу не обрізається, доки той не надішле
 /// новий регіон.
-pub fn set_input_region(webview: &Webview, page: Option<Area>, keep: Vec<Area>, scale: f64) -> tauri::Result<()> {
+pub fn set_input_region(webview: &Webview, pages: Vec<Area>, keep: Vec<Area>, scale: f64) -> tauri::Result<()> {
   const OUTSIDE: i32 = 1 << 20;
   webview.with_webview(move |platform| {
     let mut window = HWND::default();
     if unsafe { platform.controller().ParentWindow(&mut window) }.is_err() {
       return;
     }
-    let Some(page) = page else {
+    if pages.is_empty() {
       unsafe { SetWindowRgn(window, None, true) };
       return;
-    };
+    }
     let pixels = |value: f64| (value * scale).round() as i32;
     let rect = |area: &Area| unsafe {
       CreateRectRgn(pixels(area.x), pixels(area.y), pixels(area.x + area.width), pixels(area.y + area.height))
     };
     unsafe {
       let region = CreateRectRgn(-OUTSIDE, -OUTSIDE, OUTSIDE, OUTSIDE);
-      let hole = rect(&page);
-      CombineRgn(Some(region), Some(region), Some(hole), RGN_DIFF);
-      let _ = DeleteObject(hole.into());
+      for page in &pages {
+        let hole = rect(page);
+        CombineRgn(Some(region), Some(region), Some(hole), RGN_DIFF);
+        let _ = DeleteObject(hole.into());
+      }
       for area in &keep {
         let part = rect(area);
         CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
@@ -306,7 +328,20 @@ pub fn watch_focus_leaving(webview: &Webview) -> tauri::Result<()> {
   })
 }
 
-/// Віртуальні коди клавіш: S, T, U і 0 — їхні ASCII, решта — VK_OEM_PLUS, VK_OEM_MINUS і клавіші цифрового блока.
+/// Фокус перейшов у сайт (клік, Tab) — `focused()`: у паралельному перегляді ця половина стає активною.
+pub fn watch_focus(webview: &Webview, focused: impl Fn() + Send + 'static) -> tauri::Result<()> {
+  webview.with_webview(move |platform| {
+    let handler = FocusChangedEventHandler::create(Box::new(move |_, _| {
+      focused();
+      Ok(())
+    }));
+    let mut token = 0;
+    let _ = unsafe { platform.controller().add_GotFocus(&handler, &mut token) };
+  })
+}
+
+/// Віртуальні коди клавіш: N, S, T, U і 0 — їхні ASCII, решта — VK_OEM_PLUS, VK_OEM_MINUS і клавіші цифрового блока.
+const KEY_N: u32 = 0x4E;
 const KEY_S: u32 = 0x53;
 const KEY_T: u32 = 0x54;
 const KEY_U: u32 = 0x55;
@@ -330,7 +365,8 @@ pub fn disable_devtools(webview: &Webview) -> tauri::Result<()> {
 /// Гарячі клавіші браузера, натиснуті, поки фокус у сайті: самі клавіші отримує webview сайту,
 /// тож вони перехоплюються тут (сайт їх не бачить) і передаються інтерфейсу як `report(shortcut)`.
 /// Це Ctrl+Tab (`next-tab`), Ctrl+Shift+Tab (`previous-tab`), Ctrl+Shift+T (`reopen-tab`), Ctrl+Shift+S (`screenshot`),
-/// Ctrl+U (`view-source`, код сторінки) і масштаб: Ctrl+= чи Ctrl++ (`zoom-in`), Ctrl+− (`zoom-out`), Ctrl+0 (`zoom-reset`).
+/// Ctrl+U (`view-source`, код сторінки), Shift+Alt+N (`split`, паралельний перегляд) і масштаб: Ctrl+= чи Ctrl++
+/// (`zoom-in`), Ctrl+− (`zoom-out`), Ctrl+0 (`zoom-reset`).
 /// Інструменти розробника (F12, Ctrl+Shift+I/J/C) відкриває сам WebView2. Esc теж лишається WebView2 — `escape` лише
 /// попереджає, що сторінка, можливо, зараз вийде з повного екрана (тоді екран темніє, fullscreen.rs).
 pub fn watch_shortcuts(webview: &Webview, report: impl Fn(&'static str) + Send + 'static) -> tauri::Result<()> {
@@ -348,6 +384,12 @@ pub fn watch_shortcuts(webview: &Webview, report: impl Fn(&'static str) + Send +
       // Esc лишається WebView2 (виводить сторінку з повного екрана), а `escape` лише попереджає (fullscreen.rs).
       if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && key == u32::from(VK_ESCAPE.0) && !held(VK_CONTROL) && !held(VK_MENU) {
         report("escape");
+        return Ok(());
+      }
+      // З Alt клавіша приходить системною.
+      if kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN && key == KEY_N && held(VK_SHIFT) && !held(VK_CONTROL) {
+        unsafe { args.SetHandled(true)? };
+        report("split");
         return Ok(());
       }
       if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || !held(VK_CONTROL) || held(VK_MENU) {

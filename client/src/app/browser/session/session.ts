@@ -12,10 +12,19 @@ export interface SavedTab {
   readonly zoom?: number;
 }
 
-/** Вкладки вікна й номер активної. */
+/** Паралельний перегляд: номери вкладок ліворуч (чи вгорі) і праворуч (чи внизу). */
+export interface SavedSplit {
+  readonly first: number;
+  readonly second: number;
+  readonly stacked: boolean;
+  readonly ratio: number;
+}
+
+/** Вкладки вікна, номер активної й паралельні перегляди, якщо вони є. */
 export interface SavedSession {
   readonly tabs: readonly SavedTab[];
   readonly active: number;
+  readonly splits?: readonly SavedSplit[];
 }
 
 const PREFIX = 'astra.session.';

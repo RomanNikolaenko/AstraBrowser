@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { Popover } from '../popover/popover';
 import { TranslatePipe } from '../../shared/i18n/i18n';
+import { TabSplit } from '../split/split';
 
 /** Дія з меню вкладки. */
 export type TabMenuAction =
@@ -23,6 +24,10 @@ export type TabMenuAction =
   | 'mute'
   | 'unmute'
   | 'new-window'
+  | 'split'
+  | 'separate'
+  | 'swap'
+  | 'arrange'
   | 'close'
   | 'close-others'
   | 'close-right';
@@ -33,9 +38,17 @@ export interface TabMenuTarget {
   /** У вкладці сайт (можна перезавантажити, вимкнути звук). */
   readonly site: boolean;
   readonly muted: boolean;
-  /** Є що закривати: інші вкладки, вкладки праворуч; є куди виносити (вкладка не єдина). */
+  /** Вкладка не єдина — її є звідки виносити в нове вікно. */
   readonly others: boolean;
+  /** Є що закривати: інші вкладки, вкладки праворуч. */
+  readonly closable: boolean;
   readonly right: boolean;
+  /** Це активна вкладка. */
+  readonly active: boolean;
+  /** Паралельний перегляд, у якому ця вкладка. */
+  readonly split: TabSplit | undefined;
+  /** Активна вкладка ще не в паралельному перегляді — цю можна поставити поряд із нею. */
+  readonly splittable: boolean;
 }
 
 /**

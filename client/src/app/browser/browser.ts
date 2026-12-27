@@ -12,6 +12,7 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -71,6 +72,7 @@ import {
   PageDownloadEvent,
   PageDownloadPromptEvent,
   PageFaviconEvent,
+  PageFocusEvent,
   PageFullscreenEvent,
   PageNavigatingEvent,
   PageNavigationEvent,
@@ -118,6 +120,21 @@ import { UpdateStore } from './data/updates';
 import { LaunchLinks } from './launch/launch-links';
 import { translateTextUrl } from './translator/translate-urls';
 import { SavedSession, SavedTab, SessionStore } from './session/session';
+import {
+  HALF,
+  SplitEdge,
+  TabSplit,
+  clampRatio,
+  edgeArea,
+  edgeAt,
+  keepPairsTogether,
+  outsidePair,
+  paneArea,
+  partnerOf,
+  ratioAt,
+  splitOf,
+} from './split/split';
+import { SplitAction, SplitMenu } from './split/split-menu';
 import { OmniboxSuggestions, SUGGESTIONS_ID, suggestionId } from './omnibox/omnibox-suggestions';
 import { Suggestion, inlineCompletion, localSuggestions, withSearchSuggestions } from './omnibox/suggestions';
 import { SitePermissions } from './site-permissions/site-permissions';
@@ -241,6 +258,7 @@ interface BrowserTab {
     SettingsPage,
     SiteIcon,
     SitePermissions,
+    SplitMenu,
     TrackingPanel,
     TitlebarContent,
     ToolsMenu,
@@ -303,20 +321,26 @@ export class Browser {
   private readonly quietTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Щойно натиснуто Tab (без Shift) в інтерфейсі: фокус іде вперед, а не повернувся з сайту (enterPage). */
   private tabbingForward = false;
-  /** Сторінка, що зараз на передньому плані (у пам'яті як звичайна). */
-  private foregroundPage: string | null = null;
+  /** Сторінки, що зараз на передньому плані (у пам'яті як звичайні): активна чи обидві половини. */
+  private foregroundPages: ReadonlySet<string> = new Set();
   /** Вкладка, для якої відкрито меню вкладки. */
   private readonly menuTabId = signal<number | null>(null);
   protected readonly menuTarget = computed<TabMenuTarget>(() => {
     const tabs = this.tabs();
     const index = tabs.findIndex((tab) => tab.id === this.menuTabId());
     const tab = tabs[index];
+    const partner = tab && partnerOf(this.splits(), tab.id);
     return {
       pinned: !!tab?.pinned,
       site: !!tab?.site,
       muted: !!tab?.site?.muted,
       others: tabs.length > 1,
-      right: index >= 0 && tabs.slice(index + 1).some((other) => !other.pinned),
+      // Друга половина пари — разом із цією вкладкою, а не серед «інших».
+      closable: tabs.some((other) => other !== tab && other.id !== partner && !other.pinned),
+      right: index >= 0 && tabs.slice(index + 1).some((other) => other.id !== partner && !other.pinned),
+      active: tab?.id === this.activeTab().id,
+      split: tab ? splitOf(this.splits(), tab.id) : undefined,
+      splittable: !this.activeSplit(),
     };
   });
   private readonly tabMenu = viewChild.required(TabMenu);
@@ -325,6 +349,9 @@ export class Browser {
   private droppedHere = false;
   /** Куди стане перетягнута вкладка (перед якою за номером) — там видно риску. */
   protected readonly dropIndex = signal<number | null>(null);
+  /** Вкладка цього вікна, яку тягнуть: біля краю області вмісту вона стане половиною паралельного перегляду. */
+  private readonly draggingTab = signal<number | null>(null);
+  protected readonly dropEdge = signal<SplitEdge | null>(null);
   private readonly session = inject(SessionStore);
   private readonly auth = inject(AuthStore);
   private readonly injector = inject(Injector);
@@ -336,6 +363,8 @@ export class Browser {
   protected readonly tabs = signal<readonly BrowserTab[]>([{ id: 1, page: 'new-tab' }]);
 
   protected readonly activeTabId = signal(1);
+  /** Паралельні перегляди вікна: дві вкладки, що показуються разом (split/split.ts). */
+  protected readonly splits = signal<readonly TabSplit[]>([]);
   /** Закриті вкладки цього вікна — для «Відновити закриту вкладку»; остання — в кінці. */
   protected readonly closedTabs = signal<readonly ClosedTab[]>([]);
 
@@ -344,6 +373,43 @@ export class Browser {
     const tabs = this.tabs();
     return tabs.find((tab) => tab.id === this.activeTabId()) ?? tabs[0];
   });
+
+  /** Паралельний перегляд, у якому активна вкладка: тоді видно обидві його половини. */
+  protected readonly activeSplit = computed(() => splitOf(this.splits(), this.activeTab().id));
+  /** Вкладки, які зараз видно: активна чи обидві половини (спершу — ліва чи верхня). */
+  protected readonly shownTabs = computed<readonly BrowserTab[]>(() => {
+    const active = this.activeTab();
+    const split = this.activeSplit();
+    const tabs = this.tabs();
+    const pair = split ? tabs.filter((tab) => tab.id === split.first || tab.id === split.second) : [];
+    return pair.length === 2 ? (pair[0].id === split?.first ? pair : pair.reverse()) : [active];
+  });
+  /** Кнопка паралельного перегляду показує, яка половина активна. */
+  protected readonly splitIcon = computed(() => {
+    const split = this.activeSplit();
+    const first = split?.first === this.activeTab().id;
+    return split?.stacked ? (first ? 'split-top' : 'split-bottom') : first ? 'split-left' : 'split-right';
+  });
+  /** Краї, до яких можна підвести вкладку, поки її тягнуть: у парі з третьою вкладкою місця вже немає. */
+  protected readonly dropEdges = computed<readonly { readonly edge: SplitEdge; readonly area: PageBounds }[]>(() => {
+    const dragged = this.draggingTab();
+    const split = this.activeSplit();
+    if (dragged === null || (split && split.first !== dragged && split.second !== dragged)) {
+      return [];
+    }
+    // Місце — у відсотках області вмісту. У Linux інтерфейс над сайтом видно, лише де він його затуляє, тож там смуги
+    // при краях — одразу, а деінде — щойно до краю підвели вкладку.
+    return (['left', 'right', 'bottom'] as const)
+      .filter((edge) => SHAPED_LAYERS || edge === this.dropEdge())
+      .map((edge) => ({ edge, area: edgeArea({ x: 0, y: 0, width: 100, height: 100 }, edge) }));
+  });
+  /** Активною щойно стала половина, у яку клацнули: фокус — там, де клацнули, а не в адресному рядку. */
+  private clickedPane: number | null = null;
+  /** Вміст половин (чи єдиної видимої вкладки) — для пошуку на внутрішній сторінці. */
+  private readonly contents = viewChildren<ElementRef<HTMLElement>>('content');
+  protected readonly activeContent = computed(
+    () => this.contents()[this.shownTabs().findIndex((tab) => tab.id === this.activeTab().id)]?.nativeElement
+  );
 
   /** Текст адресного рядка: адреса поточної вкладки, доки користувач не почав її редагувати. */
   protected readonly omniboxText = linkedSignal(() => this.tabUrl(this.activeTab()));
@@ -448,10 +514,12 @@ export class Browser {
    * вікна й тіні малюються просто над живою сторінкою. Мишу ж WebView2 інтерфейсу ловить на всій своїй площі, тож із
    * його регіону вирізається сторінка — над нею лишаються лише панелі (updateInputRegion).
    */
-  private siteUnder: string | null = null;
+  private readonly sitesUnder = signal<readonly string[]>([]);
   /** Покази сайтів — по черзі: кожен чекає, доки попередній справді з'явиться чи сховається. */
   private pageShow = Promise.resolve();
   private regionFrame = 0;
+  /** Межу між половинами паралельного перегляду саме тягнуть. */
+  protected readonly resizingSplit = signal(false);
   /** Що востаннє надіслано: той самий регіон удруге не надсилається. */
   private sentRegion = '';
   /**
@@ -474,12 +542,27 @@ export class Browser {
   /** Сайт вкладки захищено від стеження — щит в адресному рядку. */
   protected readonly siteProtected = computed(() => this.tracking.protects(this.tabUrl(this.activeTab())));
 
-  /** Webview сайту, який зараз має бути видно. */
+  /** Webview сайту активної вкладки, якщо його видно. */
   protected readonly visiblePage = computed(() => {
     const tab = this.activeTab();
-    // Сторінка, що впала чи не відповідає, ховається — на її місці екран з кнопкою «Перезавантажити».
-    return tab.page === 'web' && !tab.site?.crashed ? this.pageLabel(tab) : null;
+    return showsSite(tab) ? this.pageLabel(tab) : null;
   });
+  /** Webview сайтів, які зараз має бути видно: один чи обидві половини паралельного перегляду. */
+  private readonly visiblePages = computed(
+    () =>
+      this.shownTabs()
+        .filter(showsSite)
+        .map((tab) => this.pageLabel(tab)),
+    { equal: sameValues }
+  );
+  /** Масштаб видимих сайтів. */
+  private readonly visibleZooms = computed(
+    () =>
+      this.shownTabs()
+        .filter(showsSite)
+        .map((tab) => ({ label: this.pageLabel(tab), scale: (tab.zoom ?? DEFAULT_ZOOM) / 100 })),
+    { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) }
+  );
 
   /**
    * Сайт, що показує відео на весь екран: його webview накриває все вікно разом із панелями. Вікно й webview для
@@ -493,7 +576,7 @@ export class Browser {
   private readonly windowLabel = isTauri() ? getCurrentWindow().label : 'web';
   /** Звичайне вікно застосунку: його вкладки зберігаються й відновлюються (SessionStore); приватне й гостьове — ні. */
   private readonly keepsSession = this.pageViews.available && !this.windows.isPrivate && !this.windows.isGuest;
-  private shownPage: string | null = null;
+  private shownPages: readonly string[] = [];
   private nextTabId = 2;
   /** Скільки webview сайтів уже створила кожна вкладка — для неповторних міток. */
   private readonly pagesCreated = new Map<number, number>();
@@ -526,9 +609,11 @@ export class Browser {
     // Як у Chrome: відкрили нову вкладку (чи перейшли на неї) — курсор в адресному рядку, можна одразу друкувати.
     const newTabShown = computed(() => (this.activeTab().page === 'new-tab' ? this.activeTab().id : null));
     effect(() => {
-      if (newTabShown() !== null) {
+      const shown = newTabShown();
+      if (shown !== null && shown !== this.clickedPane) {
         untracked(() => afterNextRender(() => this.omnibox().focus(), { injector }));
       }
+      this.clickedPane = null;
     });
 
     const activePage = computed(() => `${this.activeTab().id}:${this.activeTab().page}:${this.activeTab().site?.url ?? ''}`);
@@ -567,8 +652,17 @@ export class Browser {
     });
 
     effect(() => {
-      const label = this.visiblePage();
-      untracked(() => this.queuePageShow(label));
+      const labels = this.visiblePages();
+      untracked(() => this.queuePageShow(labels));
+    });
+    // Межу між половинами зсунули, половини поміняли місцями чи поставили інакше — сайти на нові місця.
+    let placed: TabSplit | undefined;
+    effect(() => {
+      const split = this.activeSplit();
+      if (split !== placed) {
+        untracked(() => void this.pageShow.then(() => this.placePages()));
+      }
+      placed = split;
     });
 
     const activeId = computed(() => this.activeTab().id);
@@ -601,11 +695,18 @@ export class Browser {
     });
 
     effect(() => {
-      const scale = this.zoom() / 100;
-      const label = this.visiblePage();
-      if (label) {
-        untracked(() => this.ignore(this.pageViews.setZoom(label, scale)));
+      const zooms = this.visibleZooms();
+      untracked(() => zooms.forEach(({ label, scale }) => this.ignore(this.pageViews.setZoom(label, scale))));
+    });
+
+    // Поки вкладку тягнуть, край області вмісту має її відчувати й над сайтом.
+    let wasDragging = false;
+    effect(() => {
+      const dragging = this.draggingTab() !== null;
+      if (dragging !== wasDragging) {
+        untracked(() => this.scheduleInputRegion());
       }
+      wasDragging = dragging;
     });
 
     // Popover-и й вікна не спливають подій toggle, тож ловимо їх на фазі перехоплення. beforetoggle приходить, поки шар
@@ -651,7 +752,7 @@ export class Browser {
     // Клік по сайту — фокус іде в його webview, і HTML інтерфейсу кліку не бачить. Тоді відкриті меню закриваються
     // самі, як і від кліку повз них в інтерфейсі.
     const onBlur = () => {
-      if (this.visiblePage()) {
+      if (this.visiblePages().length) {
         for (const popover of document.querySelectorAll<HTMLElement>(':popover-open')) {
           if (popover.getAttribute('popover') !== 'manual') {
             popover.hidePopover();
@@ -682,19 +783,17 @@ export class Browser {
       });
       // Відновлена вкладка: її сайт вантажиться, щойно вкладку відкрили.
       effect(() => {
-        const tab = this.activeTab();
-        if (tab.site?.pending) {
-          untracked(() => this.loadPendingSite(tab));
-        }
+        const pending = this.shownTabs().filter((tab) => tab.site?.pending);
+        untracked(() => pending.forEach((tab) => this.loadPendingSite(tab)));
       });
       if (this.keepsSession) {
         this.keepSession(destroyRef);
       }
       // Сплячі вкладки: фонова сторінка — у меншій пам'яті, а неактивна довше, ніж вибрано в налаштуваннях, засинає.
       effect(() => {
-        const tab = this.activeTab();
-        const label = tab.site && !tab.site.pending ? tab.site.label : null;
-        untracked(() => this.bringToFront(tab, label));
+        const shown = this.shownTabs();
+        const active = this.activeTab().id;
+        untracked(() => this.bringToFront(shown, active));
       });
       const sleepTimer = setInterval(() => this.sleepInactiveTabs(), 60_000);
       destroyRef.onDestroy(() => clearInterval(sleepTimer));
@@ -707,15 +806,7 @@ export class Browser {
 
       // Webview сайту лежить поверх області вмісту, тож іде за її розміром.
       afterNextRender(() => {
-        const observer = new ResizeObserver(() => {
-          const label = this.visiblePage();
-          // Сайт на весь екран тримає Rust; повернувшись, він отримає межі з exitPageFullscreen.
-          if (label && !this.fullscreenPage()) {
-            this.ignore(this.pageViews.setBounds(label, this.pageBounds()));
-          }
-          // Інший розмір — і сайт, і панелі над ним деінде.
-          this.scheduleInputRegion();
-        });
+        const observer = new ResizeObserver(() => this.placePages());
         observer.observe(this.viewport().nativeElement);
         destroyRef.onDestroy(() => observer.disconnect());
       });
@@ -741,6 +832,7 @@ export class Browser {
         this.pageViews.on('page://permission', (event) => this.onPagePermission(event)),
         this.pageViews.on('page://context', (event) => this.onPageContext(event)),
         this.pageViews.on('page://shortcut', (event) => this.onPageShortcut(event)),
+        this.pageViews.on('page://focus', (event) => this.onPageFocus(event)),
         this.pageViews.on('page://password-prompt', (event) => this.passwords.ask(event)),
         this.pageViews.on('page://passwords-manage', () => this.openPage('passwords')),
         this.pageViews.on('page://address-prompt', (event) => this.addresses.ask(event)),
@@ -835,6 +927,7 @@ export class Browser {
     if (!tab) {
       return;
     }
+    const partner = partnerOf(this.splits(), tab.id);
     switch (action) {
       case 'new-tab-right': {
         const added = this.createNewTab();
@@ -865,29 +958,218 @@ export class Browser {
         this.closeTab(tab.id);
         break;
       case 'close-others':
-        // Як у Chrome: закріплені лишаються.
-        for (const other of tabs.filter((item) => item.id !== tab.id && !item.pinned)) {
+        // Як у Chrome: закріплені лишаються. І друга половина паралельного перегляду теж.
+        for (const other of tabs.filter((item) => item.id !== tab.id && item.id !== partner && !item.pinned)) {
           this.closeTab(other.id);
         }
         break;
       case 'close-right':
-        for (const other of tabs.slice(index + 1).filter((item) => !item.pinned)) {
+        for (const other of tabs.slice(index + 1).filter((item) => item.id !== partner && !item.pinned)) {
           this.closeTab(other.id);
         }
+        break;
+      case 'split':
+        if (tab.id === this.activeTab().id) {
+          this.splitTab(tab);
+        } else if (!this.activeSplit() && partner === undefined) {
+          // Поточна — ліворуч, ця — праворуч.
+          this.pairTabs(this.activeTab().id, tab.id, { stays: this.activeTab().id, active: tab.id });
+        }
+        break;
+      case 'separate':
+      case 'swap':
+      case 'arrange': {
+        const split = splitOf(this.splits(), tab.id);
+        if (split) {
+          this.runSplit(action, split);
+        }
+        break;
+      }
+    }
+  }
+
+  // --- Паралельний перегляд ---
+
+  /** Активну вкладку — у паралельний перегляд: вона ліворуч, а праворуч — нова вкладка, де вибирають другу сторінку. */
+  protected splitTab(tab: BrowserTab = this.activeTab()): void {
+    if (splitOf(this.splits(), tab.id)) {
+      return;
+    }
+    const added = this.createNewTab();
+    this.insertTab(added, this.tabs().findIndex((item) => item.id === tab.id) + 1);
+    this.pairTabs(tab.id, added.id, { stays: tab.id, active: added.id });
+  }
+
+  /**
+   * Вкладки — половинами одного перегляду: `first` ліворуч (чи вгорі). У смузі вкладок вони стають поряд — там, де
+   * `stays`, і так само, як вона, закріплені чи ні. Попередні пари цих вкладок розпадаються.
+   */
+  private pairTabs(
+    first: number,
+    second: number,
+    {
+      stays,
+      active,
+      stacked = false,
+      focus = true,
+    }: { readonly stays: number; readonly active: number; readonly stacked?: boolean; readonly focus?: boolean }
+  ): void {
+    const free = (id: number) => id !== first && id !== second;
+    this.splits.update((splits) => [
+      ...splits.filter((split) => free(split.first) && free(split.second)),
+      { first, second, stacked, ratio: HALF },
+    ]);
+    const pinned = !!this.tabs().find((tab) => tab.id === stays)?.pinned;
+    const tabs = this.tabs().map((tab) => (free(tab.id) || !!tab.pinned === pinned ? tab : { ...tab, pinned }));
+    this.tabs.set(keepPairsTogether(tabs, this.splits(), stays));
+    this.activeTabId.set(active);
+    const shown = this.tabs().find((tab) => tab.id === active);
+    if (shown && focus) {
+      this.followFocus(shown);
+    }
+  }
+
+  /** Дія з меню кнопки паралельного перегляду чи меню вкладки. */
+  protected runSplit(action: SplitAction, split: TabSplit): void {
+    const change = (update: Partial<TabSplit>) =>
+      this.splits.update((splits) => splits.map((item) => (item === split ? { ...item, ...update } : item)));
+    switch (action) {
+      case 'separate':
+        this.splits.update((splits) => splits.filter((item) => item !== split));
+        break;
+      case 'swap':
+        // Кожна сторінка лишається свого розміру.
+        change({ first: split.second, second: split.first, ratio: 1 - split.ratio });
+        this.tabs.update((tabs) => keepPairsTogether(tabs, this.splits()));
+        break;
+      case 'arrange':
+        change({ stacked: !split.stacked });
+        break;
+      case 'close-first':
+        this.closeTab(split.first);
+        break;
+      case 'close-second':
+        this.closeTab(split.second);
         break;
     }
   }
 
-  /** Закріплена вкладка — ліворуч, серед закріплених (у кінці їх), відкріплена — одразу після них. */
+  /** Клацнули (чи прийшли клавішею Tab) у половину з внутрішньою сторінкою — вона стає активною. */
+  protected activatePane(tab: BrowserTab): void {
+    if (tab.id !== this.activeTab().id) {
+      this.clickedPane = tab.page === 'new-tab' ? tab.id : null;
+      this.activeTabId.set(tab.id);
+    }
+  }
+
+  /** Те саме для половини із сайтом: про фокус у ньому каже Rust. */
+  private onPageFocus({ label }: PageFocusEvent): void {
+    const tab = this.shownTabs().find((item) => item.site?.label === label);
+    if (tab && tab.id !== this.activeTab().id && !this.fullscreenPage()) {
+      this.activeTabId.set(tab.id);
+    }
+  }
+
+  /** Межа між половинами: тягнуть мишею, стрілками зсувають, подвійний клік — навпіл. */
+  protected startResize(event: PointerEvent): void {
+    if (event.button === 0 && event.target instanceof Element) {
+      event.preventDefault();
+      event.target.setPointerCapture?.(event.pointerId);
+      this.resizingSplit.set(true);
+    }
+  }
+
+  protected resizeSplit(event: PointerEvent): void {
+    const split = this.activeSplit();
+    if (split && this.resizingSplit()) {
+      this.setSplitRatio(split, ratioAt(this.contentArea(), split, event.clientX, event.clientY));
+    }
+  }
+
+  protected endResize(): void {
+    this.resizingSplit.set(false);
+  }
+
+  protected onDividerKeydown(event: KeyboardEvent, split: TabSplit): void {
+    const [back, forward] = split.stacked ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+    if (event.key === back || event.key === forward) {
+      event.preventDefault();
+      this.setSplitRatio(split, split.ratio + (event.key === forward ? RESIZE_STEP : -RESIZE_STEP));
+    }
+  }
+
+  protected setSplitRatio(split: TabSplit, ratio: number): void {
+    const area = this.contentArea();
+    const next = clampRatio(ratio, split.stacked ? area.height : area.width);
+    if (next !== split.ratio) {
+      this.splits.update((splits) => splits.map((item) => (item === split ? { ...item, ratio: next } : item)));
+    }
+  }
+
+  /** Половина паралельного перегляду, якою є вкладка, — для смуги вкладок. */
+  protected splitSide(tab: BrowserTab): 'first' | 'second' | null {
+    const split = splitOf(this.splits(), tab.id);
+    return split ? (split.first === tab.id ? 'first' : 'second') : null;
+  }
+
+  protected splitPercent(split: TabSplit): number {
+    return Math.round(split.ratio * 100);
+  }
+
+  protected isSiteUnder(tab: BrowserTab): boolean {
+    return !!tab.site && this.sitesUnder().includes(tab.site.label);
+  }
+
+  /** Вкладку відпустили біля краю області вмісту: вона — з того боку, а навпроти — поточна (чи нова вкладка). */
+  private splitAtEdge(id: number, edge: SplitEdge): void {
+    const current = this.activeTab().id;
+    let other = partnerOf(this.splits(), id);
+    if (other === undefined || this.activeSplit() !== splitOf(this.splits(), id)) {
+      other = current;
+    }
+    if (other === id) {
+      const added = this.createNewTab();
+      this.insertTab(added, this.tabs().findIndex((tab) => tab.id === id) + 1);
+      other = added.id;
+    }
+    const isNew = this.tabs().find((tab) => tab.id === other)?.page === 'new-tab';
+    const [first, second] = edge === 'left' ? [id, other] : [other, id];
+    this.pairTabs(first, second, {
+      stays: id === current ? id : other,
+      active: id === current && isNew ? other : id,
+      stacked: edge === 'bottom',
+    });
+  }
+
+  /** Посилання — у другій половині: новою вкладкою праворуч, а якщо паралельний перегляд уже є — замість того, що там. */
+  private openLinkInSplit(url: string, source: BrowserTab): void {
+    const partner = partnerOf(this.splits(), source.id);
+    const beside = this.tabs().find((tab) => tab.id === partner);
+    if (beside) {
+      this.openSite(url, beside, { back: true });
+      return;
+    }
+    const tab = this.createNewTab();
+    this.insertTab(tab, this.tabs().findIndex((item) => item.id === source.id) + 1);
+    this.pairTabs(source.id, tab.id, { stays: source.id, active: tab.id, focus: false });
+    this.openSite(url, tab);
+  }
+
+  /**
+   * Закріплена вкладка — ліворуч, серед закріплених (у кінці їх), відкріплена — одразу після них. Половини паралельного
+   * перегляду — разом.
+   */
   protected setPinned(id: number, pinned: boolean): void {
     const tabs = this.tabs();
     const tab = tabs.find((item) => item.id === id);
     if (!tab || !!tab.pinned === pinned) {
       return;
     }
-    const rest = tabs.filter((item) => item.id !== id);
+    const partner = partnerOf(this.splits(), id);
+    const moved = tabs.filter((item) => item.id === id || item.id === partner);
+    const rest = tabs.filter((item) => !moved.includes(item));
     const pinnedCount = rest.filter((item) => item.pinned).length;
-    this.tabs.set([...rest.slice(0, pinnedCount), { ...tab, pinned }, ...rest.slice(pinnedCount)]);
+    this.tabs.set([...rest.slice(0, pinnedCount), ...moved.map((item) => ({ ...item, pinned })), ...rest.slice(pinnedCount)]);
   }
 
   /** Копія — разом із масштабом вкладки. */
@@ -914,11 +1196,12 @@ export class Browser {
     this.related = { opener, last: tab.id };
   }
 
-  /** Вкладка на місце `index`, не порушуючи порядку: закріплені — завжди перші. */
+  /** Вкладка на місце `index`, не порушуючи порядку: закріплені — завжди перші, а половини пари — поряд. */
   private insertTab(tab: BrowserTab, index: number): void {
     const tabs = this.tabs();
     const pinnedCount = tabs.filter((item) => item.pinned).length;
-    const at = tab.pinned ? Math.min(index, pinnedCount) : Math.max(index, pinnedCount);
+    const wanted = tab.pinned ? Math.min(index, pinnedCount) : Math.max(index, pinnedCount);
+    const at = outsidePair(tabs, this.splits(), wanted);
     this.tabs.set([...tabs.slice(0, at), tab, ...tabs.slice(at)]);
   }
 
@@ -970,11 +1253,14 @@ export class Browser {
     this.droppedHere = false;
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData(TAB_MIME, JSON.stringify(this.savedTab(tab)));
+    // Не одразу: зміни сторінки просто в dragstart Chromium сприймає як скасування перетягування.
+    setTimeout(() => this.draggingTab.set(this.draggedTab));
   }
 
   /**
    * Над заголовком вікна — риска там, куди стане вкладка (і з іншого вікна теж): між вкладками, а лівіше за першу чи
-   * правіше за останню (кнопка «+», порожнє місце, кнопки вікна) — на початок чи в кінець.
+   * правіше за останню (кнопка «+», порожнє місце, кнопки вікна) — на початок чи в кінець. Біля лівого, правого чи
+   * нижнього краю області вмісту вкладка цього вікна стане половиною паралельного перегляду.
    */
   protected onTabStripDragOver(event: DragEvent): void {
     if (!event.dataTransfer?.types.includes(TAB_MIME)) {
@@ -982,8 +1268,15 @@ export class Browser {
     }
     if (!inTitlebar(event.target)) {
       this.dropIndex.set(null);
+      const edge = this.splitEdgeAt(event);
+      this.dropEdge.set(edge);
+      if (edge) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+      }
       return;
     }
+    this.dropEdge.set(null);
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     const items = [...document.querySelectorAll('.tab-list .tab')];
@@ -991,12 +1284,25 @@ export class Browser {
       const rect = item.getBoundingClientRect();
       return event.clientX < rect.left + rect.width / 2;
     });
-    this.dropIndex.set(index === -1 ? items.length : index);
+    this.dropIndex.set(outsidePair(this.tabs(), this.splits(), index === -1 ? items.length : index));
+  }
+
+  /** Край області вмісту, до якого підвели вкладку цього вікна, якщо там її можна відпустити. */
+  private splitEdgeAt(event: DragEvent): SplitEdge | null {
+    const split = this.activeSplit();
+    const dragged = this.draggedTab;
+    if (dragged === null || (split && split.first !== dragged && split.second !== dragged)) {
+      return null;
+    }
+    return edgeAt(this.contentArea(), event.clientX, event.clientY);
   }
 
   protected onTabStripDragLeave(event: DragEvent): void {
     if (!inTitlebar(event.relatedTarget)) {
       this.dropIndex.set(null);
+    }
+    if (!event.relatedTarget) {
+      this.dropEdge.set(null);
     }
   }
 
@@ -1004,6 +1310,14 @@ export class Browser {
     const data = event.dataTransfer?.getData(TAB_MIME);
     const index = this.dropIndex() ?? this.tabs().length;
     this.dropIndex.set(null);
+    this.dropEdge.set(null);
+    const edge = data && !inTitlebar(event.target) ? this.splitEdgeAt(event) : null;
+    if (edge && this.draggedTab !== null) {
+      event.preventDefault();
+      this.droppedHere = true;
+      this.splitAtEdge(this.draggedTab, edge);
+      return;
+    }
     if (!data || !inTitlebar(event.target)) {
       return;
     }
@@ -1034,7 +1348,9 @@ export class Browser {
   protected onTabDragEnd(event: DragEvent, tab: BrowserTab): void {
     const dragged = this.draggedTab;
     this.draggedTab = null;
+    this.draggingTab.set(null);
     this.dropIndex.set(null);
+    this.dropEdge.set(null);
     if (dragged === null || this.droppedHere) {
       return;
     }
@@ -1052,24 +1368,26 @@ export class Browser {
     }
   }
 
-  /** Новий порядок вкладок у вікні (закріплені лишаються серед закріплених). */
+  /** Новий порядок вкладок у вікні (закріплені лишаються серед закріплених, половини паралельного перегляду — разом). */
   private moveTab(id: number, index: number): void {
     const tabs = this.tabs();
-    const from = tabs.findIndex((tab) => tab.id === id);
-    if (from === -1) {
+    const partner = partnerOf(this.splits(), id);
+    const moved = tabs.filter((tab) => tab.id === id || tab.id === partner);
+    if (!moved.length) {
       return;
     }
-    const tab = tabs[from];
-    const rest = tabs.filter((item) => item.id !== id);
-    const target = index > from ? index - 1 : index;
+    const rest = tabs.filter((tab) => !moved.includes(tab));
+    const target = index - tabs.slice(0, index).filter((tab) => moved.includes(tab)).length;
     const pinnedCount = rest.filter((item) => item.pinned).length;
-    const at = tab.pinned ? Math.min(target, pinnedCount) : Math.max(target, pinnedCount);
-    this.tabs.set([...rest.slice(0, at), tab, ...rest.slice(at)]);
+    const wanted = moved[0].pinned ? Math.min(target, pinnedCount) : Math.max(target, pinnedCount);
+    const at = outsidePair(rest, this.splits(), wanted);
+    this.tabs.set([...rest.slice(0, at), ...moved, ...rest.slice(at)]);
   }
 
   /**
    * `moved` — вкладку перенесли в інше вікно, а не закрили: відновлювати її тут не треба. `neighbour` — закрили з
-   * Ctrl: замість неї стає сусідня, а не та, де були перед нею.
+   * Ctrl: замість неї стає сусідня, а не та, де були перед нею. Друга половина паралельного перегляду лишається сама —
+   * на все вікно.
    */
   protected closeTab(id: number, { moved = false, neighbour = false } = {}): void {
     const tabs = this.tabs();
@@ -1095,6 +1413,11 @@ export class Browser {
       this.closedTabs.update((list) => [...list, { page: closed.page, url: site?.url, index }].slice(-CLOSED_TABS_LIMIT));
     }
 
+    const partner = partnerOf(this.splits(), id);
+    if (partner !== undefined) {
+      this.splits.update((splits) => splits.filter((split) => split.first !== id && split.second !== id));
+    }
+
     // id вкладок не повторюються — лічильник її міток більше не знадобиться.
     this.pagesCreated.delete(id);
     this.visitedTabs = this.visitedTabs.filter((other) => other !== id);
@@ -1108,11 +1431,13 @@ export class Browser {
 
     this.tabs.set(remaining);
     if (id === this.activeTabId()) {
-      // Активною стає вкладка, на якій були перед закритою. Якщо таких немає (решту відкрили у фоні) чи закрили з
-      // Ctrl — як у Chrome: праворуч, а якщо праворуч нічого — ліворуч. Фокус — за нею.
-      const previous = neighbour
+      // Активною стає друга половина паралельного перегляду, а без неї — вкладка, на якій були перед закритою. Якщо
+      // таких немає (решту відкрили у фоні) чи закрили з Ctrl — як у Chrome: праворуч, а якщо праворуч нічого —
+      // ліворуч. Фокус — за нею.
+      const visited = neighbour
         ? undefined
         : this.visitedTabs.filter((other) => remaining.some((tab) => tab.id === other)).at(-1);
+      const previous = partner ?? visited;
       const next = remaining.find((tab) => tab.id === previous) ?? remaining[Math.min(index, remaining.length - 1)];
       this.activeTabId.set(next.id);
       this.followFocus(next);
@@ -1193,7 +1518,8 @@ export class Browser {
     }
     this.closedTabs.update((list) => list.slice(0, -1));
     const tab: BrowserTab = closed.url ? this.createNewTab() : { id: this.nextTabId++, page: closed.page };
-    this.tabs.update((tabs) => [...tabs.slice(0, closed.index), tab, ...tabs.slice(closed.index)]);
+    const at = outsidePair(this.tabs(), this.splits(), closed.index);
+    this.tabs.update((tabs) => [...tabs.slice(0, at), tab, ...tabs.slice(at)]);
     this.activeTabId.set(tab.id);
     if (closed.url) {
       this.openSite(closed.url, tab);
@@ -1483,25 +1809,26 @@ export class Browser {
     }
   }
 
-  protected changeZoom(change: 'zoom-in' | 'zoom-out' | 'zoom-reset'): void {
-    const zoom = this.zoom();
-    this.setZoom(change === 'zoom-in' ? zoomIn(zoom) : change === 'zoom-out' ? zoomOut(zoom) : DEFAULT_ZOOM);
+  protected changeZoom(change: 'zoom-in' | 'zoom-out' | 'zoom-reset', tab = this.activeTab()): void {
+    const zoom = tab.zoom ?? DEFAULT_ZOOM;
+    this.setZoom(change === 'zoom-in' ? zoomIn(zoom) : change === 'zoom-out' ? zoomOut(zoom) : DEFAULT_ZOOM, tab);
   }
 
-  /** Масштаб лише активної вкладки: інші лишаються, як були (сайту його ставить ефект у конструкторі). */
-  protected setZoom(zoom: number): void {
-    const active = this.activeTab();
-    if (zoom === (active.zoom ?? DEFAULT_ZOOM)) {
-      return;
+  /** Масштаб лише цієї вкладки: інші лишаються, як були (сайту його ставить ефект у конструкторі). */
+  protected setZoom(zoom: number, tab = this.activeTab()): void {
+    if (zoom !== (tab.zoom ?? DEFAULT_ZOOM)) {
+      this.replaceTab({ ...tab, zoom: zoom === DEFAULT_ZOOM ? undefined : zoom });
     }
-    this.replaceTab({ ...active, zoom: zoom === DEFAULT_ZOOM ? undefined : zoom });
   }
 
   /** Ctrl + коліщатко над сторінкою браузера (нова вкладка, налаштування…); над сайтом — його скрипт (zoom-page.js). */
   protected onViewportWheel(event: WheelEvent): void {
     if (event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
-      this.setZoom(this.wheelZoom.apply(this.zoom(), event.deltaY));
+      // У паралельному перегляді — та половина, над якою курсор.
+      const pane = event.target instanceof Element ? event.target.closest<HTMLElement>('.pane') : null;
+      const tab = this.shownTabs().find((item) => String(item.id) === pane?.dataset['tab']) ?? this.activeTab();
+      this.setZoom(this.wheelZoom.apply(tab.zoom ?? DEFAULT_ZOOM, event.deltaY), tab);
     }
   }
 
@@ -1628,6 +1955,11 @@ export class Browser {
     if (event.code === 'F12' && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && this.activeTab().site) {
       event.preventDefault();
       this.openDevTools();
+      return;
+    }
+    if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyN') {
+      event.preventDefault();
+      this.splitTab();
       return;
     }
     if (!event.ctrlKey || event.altKey || event.metaKey) {
@@ -1757,7 +2089,7 @@ export class Browser {
   /** Webview сайту на місці області вмісту; якщо, поки він створювався, перейшли на іншу вкладку, — схований. */
   private openPageView(label: string, url: string): void {
     this.pageViews
-      .open(label, url, this.pageBounds(), { autoplay: this.autoplay.rules() })
+      .open(label, url, this.pageBounds(label), { autoplay: this.autoplay.rules() })
       .then(() => {
         // Поки webview створювався, масштаб вкладки до нього не доходив (вкладка з минулого запуску, сайт на місці
         // сторінки браузера).
@@ -1777,10 +2109,10 @@ export class Browser {
    * (скажімо, під час запуску з відновленими вкладками) — тож показуємо ще раз, як зараз. Повертає, чи його зараз видно.
    */
   private onPageCreated(label: string): boolean {
-    if (this.visiblePage() !== label) {
+    if (!this.visiblePages().includes(label)) {
       return false;
     }
-    this.queuePageShow(label);
+    this.queuePageShow(this.visiblePages());
     return true;
   }
 
@@ -1829,11 +2161,20 @@ export class Browser {
   }
 
   private applySession(saved: SavedSession): void {
-    const restored = saved.tabs.map((item) => this.tabFromSaved(item)).filter((tab): tab is BrowserTab => !!tab);
+    const all = saved.tabs.map((item) => this.tabFromSaved(item));
+    const restored = all.filter((tab): tab is BrowserTab => !!tab);
     // Закріплені — першими, як і були.
     const tabs = [...restored.filter((tab) => tab.pinned), ...restored.filter((tab) => !tab.pinned)];
     if (tabs.length) {
-      this.tabs.set(tabs);
+      const splits: TabSplit[] = [];
+      for (const { first, second, stacked, ratio } of Array.isArray(saved.splits) ? saved.splits : []) {
+        const [one, two] = [all[first], all[second]];
+        if (one && two && one !== two && !!one.pinned === !!two.pinned && ![one, two].some((tab) => splitOf(splits, tab.id))) {
+          splits.push({ first: one.id, second: two.id, stacked: !!stacked, ratio: clampRatio(ratio) });
+        }
+      }
+      this.splits.set(splits);
+      this.tabs.set(keepPairsTogether(tabs, splits));
       this.activeTabId.set(tabs[Math.min(Math.max(saved.active, 0), tabs.length - 1)].id);
     }
   }
@@ -1871,12 +2212,14 @@ export class Browser {
     const saved = computed<SavedSession>(
       () => {
         const tabs = this.tabs().filter((tab) => !tab.site || !isEmbeddedImage(tab.site.url));
+        const place = (id: number) => tabs.findIndex((tab) => tab.id === id);
+        const splits = this.splits()
+          .map((split) => ({ ...split, first: place(split.first), second: place(split.second) }))
+          .filter(({ first, second }) => first !== -1 && second !== -1);
         return {
           tabs: tabs.map((tab) => this.savedTab(tab)),
-          active: Math.max(
-            0,
-            tabs.findIndex((tab) => tab.id === this.activeTabId())
-          ),
+          active: Math.max(0, place(this.activeTabId())),
+          ...(splits.length ? { splits } : {}),
         };
       },
       { equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) }
@@ -2067,6 +2410,11 @@ export class Browser {
           this.openLinkInNewTab(url, undefined, tab.id);
         }
         break;
+      case 'open-link-split':
+        if (url) {
+          this.openLinkInSplit(url, tab);
+        }
+        break;
       case 'open-link-window':
       case 'open-link-private':
         if (url) {
@@ -2115,27 +2463,31 @@ export class Browser {
   }
 
   /**
-   * Активна вкладка — у пам'яті як звичайна (і прокинулась, якщо спала), попередня — у фон: від цієї миті рахується,
-   * коли вона перейде в режим малої пам'яті й засне (sleepInactiveTabs).
+   * Видимі вкладки (активна чи обидві половини) — у пам'яті як звичайні (і прокинулись, якщо спали), попередні — у фон:
+   * від цієї миті рахується, коли вони перейдуть у режим малої пам'яті й заснуть (sleepInactiveTabs).
    */
-  private bringToFront(tab: BrowserTab, label: string | null): void {
-    if (this.related && this.related.opener !== tab.id) {
+  private bringToFront(shown: readonly BrowserTab[], active: number): void {
+    if (this.related && this.related.opener !== active) {
       this.related = null;
     }
-    if (this.foregroundPage && this.foregroundPage !== label) {
-      this.lastSeen.set(this.foregroundPage, Date.now());
-    }
-    if (label) {
-      this.lastSeen.delete(label);
-      if (this.lowMemory.delete(label)) {
-        this.ignore(this.pageViews.setBackground(label, false));
+    const sites = shown.flatMap((tab) => (tab.site && !tab.site.pending ? [{ id: tab.id, site: tab.site }] : []));
+    const labels = new Set(sites.map(({ site }) => site.label));
+    for (const label of this.foregroundPages) {
+      if (!labels.has(label)) {
+        this.lastSeen.set(label, Date.now());
       }
-      if (tab.site?.sleeping) {
+    }
+    this.foregroundPages = labels;
+    for (const { id, site } of sites) {
+      this.lastSeen.delete(site.label);
+      if (this.lowMemory.delete(site.label)) {
+        this.ignore(this.pageViews.setBackground(site.label, false));
+      }
+      if (site.sleeping) {
         // Показана сторінка прокидається сама (WebView2).
-        this.updateSite(tab.id, (site) => ({ ...site, sleeping: false }));
+        this.updateSite(id, (current) => ({ ...current, sleeping: false }));
       }
     }
-    this.foregroundPage = label;
   }
 
   /**
@@ -2146,10 +2498,10 @@ export class Browser {
    */
   protected sleepInactiveTabs(now = Date.now()): void {
     const minutes = this.settings.sleepTabsAfter();
-    const active = this.activeTab().id;
+    const shown = this.shownTabs().map((tab) => tab.id);
     for (const tab of this.tabs()) {
       const site = tab.site;
-      if (tab.id === active || !site || site.pending || site.crashed || site.loading) {
+      if (shown.includes(tab.id) || !site || site.pending || site.crashed || site.loading) {
         continue;
       }
       // Звук вимкнено — засинає, хоч би що грало.
@@ -2320,10 +2672,14 @@ export class Browser {
 
   /** Гаряча клавіша з сайту — лише з того, що зараз показаний. */
   private onPageShortcut({ label, shortcut }: PageShortcutEvent): void {
-    if (label !== this.visiblePage()) {
+    const tab = this.tabByLabel(label);
+    if (!tab || !this.visiblePages().includes(label)) {
       return;
     }
     switch (shortcut) {
+      case 'split':
+        this.splitTab(tab);
+        break;
       case 'screenshot':
         this.runTool('screenshot');
         break;
@@ -2336,7 +2692,8 @@ export class Browser {
       case 'zoom-in':
       case 'zoom-out':
       case 'zoom-reset':
-        this.changeZoom(shortcut);
+        // Ctrl + коліщатко — і над неактивною половиною паралельного перегляду.
+        this.changeZoom(shortcut, tab);
         break;
       default:
         this.switchTab(shortcut === 'next-tab' ? 1 : -1);
@@ -2352,7 +2709,7 @@ export class Browser {
     // Фонова сторінка, що грала, — не «давно не відкривали»: до сну рахуємо від миті, коли звук затих. Сторінок, що
     // грають, перевірка сну не чіпає, але на тихому місці (між треками, перед рекламою) WebView2 вважає, що звуку
     // немає, — і вкладка засинала б посеред відео, а воно зупинялося. Вкладка з вимкненим звуком засинає як звичайна.
-    if (label !== this.foregroundPage && !muted) {
+    if (!this.foregroundPages.has(label) && !muted) {
       this.lastSeen.set(label, Date.now());
     }
     if (!playing && tab.site.audible) {
@@ -2375,7 +2732,7 @@ export class Browser {
     if (!tab?.site) {
       return;
     }
-    if (label !== this.foregroundPage) {
+    if (!this.foregroundPages.has(label)) {
       this.lastSeen.set(label, Date.now());
     }
     this.updateSite(tab.id, (site) => ({ ...site, mediaPlaying: playing }));
@@ -2397,46 +2754,61 @@ export class Browser {
       }
       return;
     }
-    if (label !== this.visiblePage()) {
+    const tab = this.tabByLabel(label);
+    if (!tab || !this.visiblePages().includes(label)) {
       // Сайт, якого не видно, — назад, як був.
       this.ignore(this.pageViews.exitFullscreen(label));
       return;
     }
+    // Відео на весь екран — з будь-якої половини; вона й стає активною.
+    this.activeTabId.set(tab.id);
     this.fullscreenPage.set(label);
     void this.updateInputRegion();
   }
 
   /**
-   * Показує сайт `label` (чи жоден) під інтерфейсом — по черзі з попередніми показами. Спершу з'являється новий сайт,
-   * тоді інтерфейс над ним стає прозорим і пропускає до нього мишу, а старий сайт ховається вже під ним: так між ними
-   * на мить не проглядає порожнє вікно.
+   * Показує сайти `labels` (один, дві половини паралельного перегляду чи жодного) під інтерфейсом — по черзі з
+   * попередніми показами. Спершу з'являються нові сайти, тоді інтерфейс над ними стає прозорим і пропускає до них мишу,
+   * а старі ховаються вже під ними: так між ними на мить не проглядає порожнє вікно.
    */
-  private queuePageShow(label: string | null): void {
-    this.pageShow = this.pageShow.then(() => this.showPage(label)).catch(() => undefined);
+  private queuePageShow(labels: readonly string[]): void {
+    this.pageShow = this.pageShow.then(() => this.showPages(labels)).catch(() => undefined);
   }
 
-  private async showPage(label: string | null): Promise<void> {
-    const previous = this.shownPage;
+  private async showPages(labels: readonly string[]): Promise<void> {
+    const previous = this.shownPages;
     // Список адрес — лише над полем сайту, який видно.
-    if (label !== previous) {
+    if (!sameValues(labels, previous)) {
       this.autofillPopup()?.hide();
     }
-    this.shownPage = label;
-    let shown = false;
-    if (label) {
-      this.ignore(this.pageViews.setBounds(label, this.pageBounds()));
-      // Webview ще створюється — інтерфейс лишається непрозорим, а покаже сайт onPageCreated.
-      shown = await this.pageViews.setVisible(label, true).then(
-        () => true,
-        () => false
+    this.shownPages = labels;
+    const shown: string[] = [];
+    for (const label of labels) {
+      this.ignore(this.pageViews.setBounds(label, this.pageBounds(label)));
+      // Webview ще створюється — інтерфейс там лишається непрозорим, а покаже сайт onPageCreated.
+      await this.pageViews.setVisible(label, true).then(
+        () => shown.push(label),
+        () => undefined
       );
     }
-    this.siteUnder = shown ? label : null;
-    document.documentElement.classList.toggle('site-visible', shown && !SHAPED_LAYERS);
+    this.sitesUnder.set(shown);
+    document.documentElement.classList.toggle('site-visible', shown.length > 0 && !SHAPED_LAYERS);
     await this.updateInputRegion();
-    if (previous && previous !== label) {
-      await this.pageViews.setVisible(previous, false).catch(() => undefined);
+    for (const label of previous.filter((item) => !labels.includes(item))) {
+      await this.pageViews.setVisible(label, false).catch(() => undefined);
     }
+  }
+
+  /** Видимі сайти — на свої місця: область вмісту чи межа між половинами змінилася. */
+  private placePages(): void {
+    // Сайт на весь екран тримає Rust; повернувшись, він отримає межі з exitPageFullscreen.
+    if (!this.fullscreenPage()) {
+      for (const label of this.visiblePages()) {
+        this.ignore(this.pageViews.setBounds(label, this.pageBounds(label)));
+      }
+    }
+    // Інший розмір — і сайт, і панелі над ним деінде.
+    this.scheduleInputRegion();
   }
 
   /**
@@ -2448,19 +2820,20 @@ export class Browser {
     if (!popup) {
       return;
     }
-    if (event.label !== this.visiblePage() || this.fullscreenPage()) {
+    if (!this.visiblePages().includes(event.label) || this.fullscreenPage()) {
       popup.hide(event.label);
       return;
     }
+    const bounds = this.pageBounds(event.label);
     switch (event.action) {
       case 'show':
         if (event.rect) {
-          popup.show(event.label, event.form ?? 'address', event.kind ?? 'name', event.ids ?? [], event.rect, this.pageBounds());
+          popup.show(event.label, event.form ?? 'address', event.kind ?? 'name', event.ids ?? [], event.rect, bounds);
         }
         break;
       case 'move':
         if (event.rect) {
-          popup.move(event.label, event.rect, this.pageBounds());
+          popup.move(event.label, event.rect, bounds);
         }
         break;
       case 'hide':
@@ -2493,25 +2866,28 @@ export class Browser {
     }
     const closing = [...this.closingLayers.values()];
     const modal = !!document.querySelector('dialog:modal') || closing.some(({ area }) => !area);
-    const page = this.siteUnder && !modal ? this.pageBounds() : null;
-    const keep = page
+    // Поки тягнуть вкладку, інтерфейс ловить її й над сайтом. Не в Linux: там він затулив би сайт, тож лише при краях.
+    const covered = modal || (this.draggingTab() !== null && !SHAPED_LAYERS);
+    const pages = covered ? [] : this.sitesUnder().map((label) => this.pageBounds(label));
+    const keep = pages.length
       ? [
           ...[...document.querySelectorAll(':popover-open, dialog[open]:not(:modal)')].map(layerArea),
           ...closing.flatMap(({ area }) => (area ? [area] : [])),
+          ...this.dropEdges().map(({ edge }) => edgeArea(this.contentArea(), edge)),
         ]
       : [];
-    const region = JSON.stringify([page, keep]);
+    const region = JSON.stringify([pages, keep]);
     if (region === this.sentRegion) {
       return Promise.resolve();
     }
     this.sentRegion = region;
-    return this.pageViews.setInputRegion(page, keep).catch(() => undefined);
+    return this.pageViews.setInputRegion(pages, keep).catch(() => undefined);
   }
 
   /** Панель чи вікно закривається, але ще згасає: його місце лишається в регіоні до кінця анімації. */
   private keepWhileClosing(layer: HTMLElement): void {
     this.forgetClosing(layer);
-    if (!this.siteUnder) {
+    if (!this.sitesUnder().length) {
       return;
     }
     const area = layer instanceof HTMLDialogElement && layer.matches(':modal') ? null : layerArea(layer);
@@ -2544,8 +2920,8 @@ export class Browser {
     this.sentRegion = '';
     // Межі — з розкладки вже після того, як вікно повернулося до свого розміру.
     requestAnimationFrame(() => {
-      if (label && label === this.visiblePage()) {
-        this.ignore(this.pageViews.setBounds(label, this.pageBounds()));
+      if (label) {
+        this.placePages();
       }
       void this.updateInputRegion();
     });
@@ -2633,11 +3009,19 @@ export class Browser {
     this.tabs.update((tabs) => tabs.map((item) => (item.id === tab.id ? keepZoom(item) : item)));
   }
 
-  /** Область вмісту в координатах вікна, без смуги пошуку на сторінці (padding-top). */
-  private pageBounds(): PageBounds {
-    if (this.fullscreenPage()) {
+  /** Місце сайту (без мітки — активної вкладки) у вікні: уся область вмісту чи його половина. */
+  private pageBounds(label = this.pageLabel(this.activeTab())): PageBounds {
+    if (label && this.fullscreenPage() === label) {
       return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
     }
+    const area = this.contentArea();
+    const split = this.activeSplit();
+    const tab = this.shownTabs().find((item) => item.site?.label === label);
+    return split && tab ? paneArea(area, split, tab.id === split.second, window.devicePixelRatio || 1) : area;
+  }
+
+  /** Область вмісту в координатах вікна, без смуги пошуку на сторінці (padding-top). */
+  private contentArea(): PageBounds {
     const viewport = this.viewport().nativeElement;
     const rect = viewport.getBoundingClientRect();
     const top = parseFloat(getComputedStyle(viewport).paddingTop) || 0;
@@ -2652,6 +3036,18 @@ export class Browser {
   private createNewTab(): BrowserTab {
     return { id: this.nextTabId++, page: 'new-tab' };
   }
+}
+
+/** Крок межі між половинами паралельного перегляду стрілками. */
+const RESIZE_STEP = 0.05;
+
+/** У вкладці видно сайт. Сторінка, що впала чи не відповідає, ховається — на її місці екран «Перезавантажити». */
+function showsSite(tab: BrowserTab): boolean {
+  return tab.page === 'web' && !tab.site?.crashed;
+}
+
+function sameValues(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 /** На що стає фокус клавішею Tab (tabindex > 0 в інтерфейсі немає). */

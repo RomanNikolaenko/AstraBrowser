@@ -199,10 +199,10 @@ export const commands = {
 	 */
 	browsingDataClear: (kinds: ClearKinds, since: number | null, origins: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("browsing_data_clear", { kinds, since, origins }, options),
 	/**
-	 * Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза сторінкою, а над нею — лише відкриті панелі й
-	 * вікна. `page: None` — увесь інтерфейс.
+	 * Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза видимими сторінками `pages`, а над ними — лише
+	 * відкриті панелі й вікна. Без сторінок — увесь інтерфейс.
 	 */
-	interfaceSetInputRegion: (page: Area | null, keep: Area[], options?: InvokeOptions) => __TAURI_INVOKE<null>("interface_set_input_region", { page, keep }, options),
+	interfaceSetInputRegion: (pages: Area[], keep: Area[], options?: InvokeOptions) => __TAURI_INVOKE<null>("interface_set_input_region", { pages, keep }, options),
 	/**
 	 * Вивести сайт із повного екрана, хоч сторінка його й не покидала (інша вкладка, модальне вікно): вікно й webview —
 	 * як були до нього, і сторінка теж виходить із повного екрана.

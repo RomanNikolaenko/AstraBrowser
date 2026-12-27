@@ -109,8 +109,8 @@ class FakePageViews {
   exitFullscreen(label: string) {
     return this.record('exit-fullscreen', label);
   }
-  setInputRegion(page: unknown, keep: unknown) {
-    return this.record('input-region', page, keep);
+  setInputRegion(pages: unknown, keep: unknown) {
+    return this.record('input-region', pages, keep);
   }
   screenshot(label: string, full: boolean) {
     this.calls.push(['screenshot', label, full]);
@@ -1070,6 +1070,361 @@ describe('Browser with sites', () => {
       expect(element.querySelector('.tab--drop-before')).toBeNull();
     });
 
+    describe('split view', () => {
+      const area = { x: 0, y: 100, width: 1016, height: 616 };
+      const left = { x: 6, y: 106, width: 496, height: 604 };
+      const right = { x: 514, y: 106, width: 496, height: 604 };
+      const bounds = (id: number) =>
+        pages
+          .called('bounds')
+          .filter(([name]) => name === label(id))
+          .at(-1)?.[1];
+      const visible = () => {
+        const shown = new Map(pages.called('visible') as [string, boolean][]);
+        return [...shown].filter(([, value]) => value).map(([name]) => name);
+      };
+      const region = () => pages.called('input-region').at(-1)?.[0];
+      const active = () => element.querySelector('.tab--active .tab__title')?.textContent?.trim();
+      const saved = () => JSON.parse(localStorage.getItem('astra.session.web') ?? 'null');
+      const splitMenu = async (item: string) => {
+        [...element.querySelectorAll<HTMLButtonElement>('.split-menu__item')]
+          .find((node) => node.textContent?.trim() === item)
+          ?.click();
+        await settle();
+      };
+      /** Покази сайтів ідуть чергою, а регіон — наступним кадром. */
+      const settle = async () => {
+        await stable();
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        await stable();
+      };
+
+      beforeEach(async () => {
+        const viewport = element.querySelector('.viewport') as HTMLElement;
+        viewport.getBoundingClientRect = () => ({ ...area, left: area.x, top: area.y, right: 1016, bottom: 716 }) as DOMRect;
+        await openThree();
+        await settle();
+      });
+
+      it('should show a tab beside the current one and keep both sites visible', async () => {
+        expect(element.querySelector('[aria-label="Паралельний перегляд"].toolbar__button')).toBeNull();
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+
+        // Поточна — ліворуч, вибрана — праворуч і активна; у смузі вкладок вони поряд.
+        expect(titles()).toEqual(['b.example', 'c.example', 'a.example']);
+        expect(active()).toBe('a.example');
+        expect(tabItem('c.example').classList).toContain('tab--split-first');
+        expect(tabItem('a.example').classList).toContain('tab--split-second');
+        expect(visible().sort()).toEqual([label(1), label(3)]);
+        expect(bounds(3)).toEqual(left);
+        expect(bounds(1)).toEqual(right);
+        expect(region()).toEqual([left, right]);
+        expect(element.querySelectorAll('.pane')).toHaveLength(2);
+        expect(omnibox().value).toBe('https://a.example/');
+        expect(element.querySelector('.toolbar__button--split')).toBeTruthy();
+      });
+
+      it('should make the half that was clicked active', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        const shows = pages.called('visible').length;
+        pages.emit('page://focus', { label: label(3) });
+        await settle();
+        expect(active()).toBe('c.example');
+        expect(omnibox().value).toBe('https://c.example/');
+        // Обидва сайти лишаються на місці.
+        expect(pages.called('visible')).toHaveLength(shows);
+
+        // Фокус у сайті, якого не видно, нічого не перемикає.
+        pages.emit('page://focus', { label: label(2) });
+        await stable();
+        expect(active()).toBe('c.example');
+      });
+
+      it('should split the current tab with a new one from its menu, a key and a key pressed in the site', async () => {
+        await menu('c.example', 'Паралельний перегляд');
+        await settle();
+        expect(titles()).toEqual(['a.example', 'b.example', 'c.example', 'Нова вкладка']);
+        expect(active()).toBe('Нова вкладка');
+        expect(visible()).toEqual([label(3)]);
+        expect(bounds(3)).toEqual(left);
+        expect(region()).toEqual([left]);
+        expect(element.querySelector('.pane--active app-new-tab')).toBeTruthy();
+
+        // Адреса відкривається в активній половині.
+        await typeInOmnibox('d.example');
+        await settle();
+        expect(titles()).toEqual(['a.example', 'b.example', 'c.example', 'd.example']);
+        expect(bounds(4)).toEqual(right);
+
+        // Уже поділена вкладка вдруге не ділиться.
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyN', altKey: true, shiftKey: true }));
+        await stable();
+        expect(titles()).toHaveLength(4);
+        tabItem('a.example').querySelector<HTMLButtonElement>('.tab__select')?.click();
+        await settle();
+        expect(visible()).toEqual([label(1)]);
+        expect(bounds(1)).toEqual(area);
+        pages.emit('page://shortcut', { label: label(1), shortcut: 'split' });
+        await settle();
+        expect(titles()).toEqual(['a.example', 'Нова вкладка', 'b.example', 'c.example', 'd.example']);
+
+        // Повернулися на вкладку з першої пари — знову видно обидві.
+        tabItem('c.example').querySelector<HTMLButtonElement>('.tab__select')?.click();
+        await settle();
+        expect(visible().sort()).toEqual([label(3), label(4)]);
+      });
+
+      it('should leave the other half on the whole window when one is closed', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        await splitMenu('Закрити праву половину');
+        expect(titles()).toEqual(['b.example', 'c.example']);
+        expect(active()).toBe('c.example');
+        expect(bounds(3)).toEqual(area);
+        expect(region()).toEqual([area]);
+        expect(element.querySelector('.toolbar__button--split')).toBeNull();
+        expect(element.querySelector('.tab--split')).toBeNull();
+      });
+
+      it('should separate, reverse and stack the halves', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        await splitMenu('Поміняти половини місцями');
+        expect(titles()).toEqual(['b.example', 'a.example', 'c.example']);
+        expect(bounds(1)).toEqual(left);
+        expect(bounds(3)).toEqual(right);
+        expect(active()).toBe('a.example');
+
+        await splitMenu('Поставити одну над одною');
+        expect(bounds(1)).toEqual({ x: 6, y: 106, width: 1004, height: 296 });
+        expect(bounds(3)).toEqual({ x: 6, y: 414, width: 1004, height: 296 });
+        expect(element.querySelector('.split-menu')?.textContent).toContain('Закрити верхню половину');
+
+        await menu('c.example', 'Роз’єднати');
+        await settle();
+        expect(titles()).toEqual(['b.example', 'a.example', 'c.example']);
+        expect(visible()).toEqual([label(1)]);
+        expect(bounds(1)).toEqual(area);
+      });
+
+      it('should put the site back on the whole window when separated from a new tab', async () => {
+        await menu('c.example', 'Паралельний перегляд');
+        await settle();
+        pages.emit('page://focus', { label: label(3) });
+        await settle();
+        await splitMenu('Роз’єднати половини');
+        expect(bounds(3)).toEqual(area);
+        expect(region()).toEqual([area]);
+      });
+
+      it('should open a link of the site in the other half', async () => {
+        const link = (url: string, id = 3) =>
+          pages.emit('page://context', { label: label(id), action: 'open-link-split', url, text: null });
+        link('https://c.example/more');
+        await settle();
+        expect(titles()).toEqual(['a.example', 'b.example', 'c.example', 'c.example']);
+        expect(pages.called('open').at(-1)).toEqual([label(4), 'https://c.example/more']);
+        expect(visible().sort()).toEqual([label(3), label(4)]);
+
+        // Половини вже є — посилання відкривається в другій, а не третьою вкладкою.
+        link('https://c.example/next');
+        await settle();
+        expect(titles()).toHaveLength(4);
+        expect(pages.called('navigate').at(-1)).toEqual([label(4), 'https://c.example/next']);
+      });
+
+      it('should resize the halves with the divider', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        const divider = element.querySelector('.panes__divider') as HTMLElement;
+        // Справжнього вказівника в jsdom немає, і захопити його нікому.
+        divider.setPointerCapture = () => undefined;
+        const pointer = (type: string, clientX: number) =>
+          divider.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX }));
+        // Без натиснутої кнопки межа не рухається.
+        pointer('pointermove', 300);
+        await settle();
+        expect(bounds(3)).toEqual(left);
+
+        pointer('pointerdown', 508);
+        pointer('pointermove', 308);
+        pointer('pointerup', 308);
+        await settle();
+        expect(bounds(3)).toEqual({ ...left, width: 296 });
+        expect(bounds(1)).toEqual({ ...right, x: 314, width: 696 });
+        expect(divider.getAttribute('aria-valuenow')).toBe('30');
+
+        divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+        await settle();
+        expect(divider.getAttribute('aria-valuenow')).toBe('35');
+        divider.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        await settle();
+        expect(bounds(3)).toEqual(left);
+      });
+
+      it('should split the window with a tab dragged to its edge', async () => {
+        const viewport = element.querySelector('.viewport') as HTMLElement;
+        const dragTo = async (title: string, clientX: number, clientY: number) => {
+          const data = transfer();
+          drag(tabItem(title), 'dragstart', data);
+          await settle();
+          // Поки вкладку тягнуть, інтерфейс ловить її й над сайтом.
+          expect(region()).toEqual([]);
+          drag(viewport, 'dragover', data, clientX, { clientY });
+          await stable();
+          const zone = !!element.querySelector('.split-drop--over');
+          drag(viewport, 'drop', data, clientX, { clientY });
+          drag(tabItem(title), 'dragend', data);
+          await settle();
+          expect(element.querySelector('.split-drop')).toBeNull();
+          return zone;
+        };
+
+        // Посеред сторінки — нічого.
+        expect(await dragTo('a.example', 500, 300)).toBe(false);
+        expect(element.querySelector('.tab--split')).toBeNull();
+        expect(region()).toEqual([area]);
+
+        expect(await dragTo('a.example', 10, 300)).toBe(true);
+        expect(titles()).toEqual(['b.example', 'a.example', 'c.example']);
+        expect(active()).toBe('a.example');
+        expect(bounds(1)).toEqual(left);
+        expect(bounds(3)).toEqual(right);
+
+        // Половину — до нижнього краю: та сама пара, але одна над одною.
+        expect(await dragTo('a.example', 500, 710)).toBe(true);
+        expect(titles()).toEqual(['b.example', 'c.example', 'a.example']);
+        expect(bounds(1)).toEqual({ x: 6, y: 414, width: 1004, height: 296 });
+
+        // Третій вкладці місця немає.
+        expect(await dragTo('b.example', 10, 300)).toBe(false);
+        expect(titles()).toEqual(['b.example', 'c.example', 'a.example']);
+      });
+
+      it('should keep a new tab opposite the current tab dragged to the edge', async () => {
+        const viewport = element.querySelector('.viewport') as HTMLElement;
+        const data = transfer();
+        drag(tabItem('c.example'), 'dragstart', data);
+        drag(viewport, 'drop', data, 1010, { clientY: 300 });
+        drag(tabItem('c.example'), 'dragend', data);
+        await settle();
+        expect(titles()).toEqual(['a.example', 'b.example', 'Нова вкладка', 'c.example']);
+        expect(active()).toBe('Нова вкладка');
+        expect(bounds(3)).toEqual(right);
+      });
+
+      it('should keep the halves together among the other tabs', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        // Нова вкладка праворуч від лівої половини стає за парою.
+        await menu('c.example', 'Нова вкладка праворуч');
+        expect(titles()).toEqual(['b.example', 'c.example', 'a.example', 'Нова вкладка']);
+        await menu('a.example', 'Закріпити');
+        expect(titles()).toEqual(['c.example', 'a.example', 'b.example', 'Нова вкладка']);
+        expect(tabItem('c.example').classList).toContain('tab--pinned');
+        await menu('c.example', 'Відкріпити');
+        await menu('c.example', 'Закрити інші вкладки');
+        expect(titles()).toEqual(['c.example', 'a.example']);
+      });
+
+      it('should keep both halves awake and let either go full screen', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        await load(1, 'https://a.example/');
+        await load(2, 'https://b.example/');
+        await load(3, 'https://c.example/');
+        TestBed.inject(SettingsStore).sleepTabsAfter.set(5);
+        const browser = fixture.debugElement.query(By.directive(Browser)).componentInstance as unknown as {
+          sleepInactiveTabs(now: number): void;
+        };
+        browser.sleepInactiveTabs(Date.now());
+        browser.sleepInactiveTabs(Date.now() + 60 * 60_000);
+        expect(pages.called('suspend')).toEqual([[label(2)]]);
+
+        pages.emit('page://fullscreen', { label: label(3), fullscreen: true });
+        await settle();
+        expect(pages.called('exit-fullscreen')).toEqual([]);
+        expect(active()).toBe('c.example');
+        pages.emit('page://fullscreen', { label: label(3), fullscreen: false });
+        await settle();
+        expect(bounds(3)).toEqual(left);
+        expect(region()).toEqual([left, right]);
+      });
+
+      it('should zoom the half under the cursor only', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        pages.emit('page://shortcut', { label: label(3), shortcut: 'zoom-in' });
+        await stable();
+        expect(active()).toBe('a.example');
+        expect(
+          pages
+            .called('zoom')
+            .filter(([name]) => name === label(3))
+            .at(-1)
+        ).toEqual([label(3), 1.1]);
+        expect(
+          pages
+            .called('zoom')
+            .filter(([name]) => name === label(1))
+            .at(-1)
+        ).toEqual([label(1), 1]);
+      });
+
+      it('should offer to reload only the half that crashed', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        pages.emit('page://crashed', { label: label(3), failure: 'crashed' });
+        await settle();
+        expect(visible()).toEqual([label(1)]);
+        expect(region()).toEqual([right]);
+        expect(element.querySelectorAll('app-page-crashed')).toHaveLength(1);
+        // Кнопка діє на свою половину, хоч активною була інша.
+        const pane = element.querySelectorAll('.pane')[0];
+        pane.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+        await stable();
+        expect(active()).toBe('c.example');
+      });
+
+      it('should save the split view and restore it', async () => {
+        await menu('a.example', 'Паралельно з поточною вкладкою');
+        await settle();
+        expect(saved().splits).toEqual([{ first: 1, second: 2, stacked: false, ratio: 0.5 }]);
+        expect(saved().active).toBe(2);
+
+        TestBed.inject(SettingsStore).startup.set('restore');
+        fixture.destroy();
+        // Зіпсоване збереження не ламає запуску: такої вкладки немає, а частка — нісенітниця.
+        localStorage.setItem(
+          'astra.session.web',
+          JSON.stringify({
+            ...saved(),
+            splits: [
+              { first: 1, second: 2, ratio: 'x' },
+              { first: 0, second: 9 },
+              { first: 2, second: 0 },
+            ],
+          })
+        );
+        pages.calls.length = 0;
+        fixture = TestBed.createComponent(Host);
+        element = fixture.nativeElement as HTMLElement;
+        await settle();
+        expect(titles()).toEqual(['b.example', 'c.example', 'a.example']);
+        expect(active()).toBe('a.example');
+        expect(element.querySelectorAll('.tab--split')).toHaveLength(2);
+        // Вантажаться обидві половини, а не лише активна.
+        expect(
+          pages
+            .called('open')
+            .map(([, url]) => url)
+            .sort()
+        ).toEqual(['https://a.example/', 'https://c.example/']);
+      });
+    });
+
     it('should take a tab dropped from another window and give away one dropped there', async () => {
       await openThree();
       const strip = element.querySelector('.tab-list') as HTMLElement;
@@ -1826,13 +2181,13 @@ describe('Browser with sites', () => {
     };
 
     it('should keep the site under panels and modal windows and let a modal window catch the mouse', async () => {
-      // Регіон інтерфейсу: [сторінка, яку з нього вирізано (null — увесь інтерфейс), панелі над нею].
+      // Регіон інтерфейсу: [сторінки, які з нього вирізано (жодної — увесь інтерфейс), панелі над ними].
       const region = () => pages.called('input-region').at(-1) ?? [];
       await typeInOmnibox('www.twitch.tv');
       await stable();
       // Сайт видно крізь прозорий інтерфейс, і мишу над сторінкою ловить він сам.
       expect(document.documentElement.classList).toContain('site-visible');
-      expect(region()[0]).not.toBeNull();
+      expect(region()[0]).toHaveLength(1);
       const shown = pages.called('visible').length;
 
       // Панель над сайтом: сайт не ховається й не знімається.
@@ -1853,16 +2208,16 @@ describe('Browser with sites', () => {
       ];
       dialog.dispatchEvent(Object.assign(new Event('toggle'), { newState: 'open' }));
       await stable();
-      expect(region()[0]).toBeNull();
+      expect(region()[0]).toEqual([]);
 
       // Закрили — вікно ще згасає, тож сайт знову ловить мишу лише після анімації.
       dialog.dispatchEvent(Object.assign(new Event('beforetoggle'), { newState: 'closed' }));
       modal = false;
       dialog.dispatchEvent(Object.assign(new Event('toggle'), { newState: 'closed' }));
       await stable();
-      expect(region()[0]).toBeNull();
+      expect(region()[0]).toEqual([]);
       await new Promise((resolve) => setTimeout(resolve, 250));
-      expect(region()[0]).not.toBeNull();
+      expect(region()[0]).toHaveLength(1);
       expect(document.documentElement.classList).toContain('site-visible');
       expect(pages.called('visible').slice(shown)).not.toContainEqual([label(1), false]);
       spies.forEach((spy) => spy.mockRestore());

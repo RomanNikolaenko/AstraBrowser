@@ -64,6 +64,11 @@ pub fn custom_items(target: &MenuTarget) -> (MenuItems, MenuItems) {
       Some(link.clone()),
     ));
     top.push((
+      "open-link-split",
+      crate::i18n::text("Відкрити посилання в паралельному перегляді", "Open link in split view").to_string(),
+      Some(link.clone()),
+    ));
+    top.push((
       "open-link-window",
       crate::i18n::text("Відкрити посилання в новому вікні", "Open link in new window").to_string(),
       Some(link.clone()),
@@ -151,7 +156,8 @@ mod tests {
   #[test]
   fn offers_browser_actions_for_what_was_clicked() {
     let link = MenuTarget { link: Some("https://example.com/".into()), ..MenuTarget::default() };
-    assert_eq!(actions(&link), ["open-link-tab", "open-link-window", "open-link-private"]);
+    let link_actions = ["open-link-tab", "open-link-split", "open-link-window", "open-link-private"];
+    assert_eq!(actions(&link), link_actions);
 
     let image = MenuTarget { image: Some("https://example.com/cat.png".into()), ..MenuTarget::default() };
     assert_eq!(actions(&image), ["open-image-tab"]);
@@ -174,7 +180,7 @@ mod tests {
       assert_eq!(bottom.last().and_then(|(_, _, url)| url.as_deref()), Some("https://example.com/"));
     }
     let link_on_page = MenuTarget { link: Some("https://example.com/a".into()), ..page };
-    assert_eq!(actions(&link_on_page), ["open-link-tab", "open-link-window", "open-link-private"]);
+    assert_eq!(actions(&link_on_page), link_actions);
   }
 
   #[test]

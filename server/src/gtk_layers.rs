@@ -94,15 +94,17 @@ fn rounded(area: &Area) -> cairo::Region {
   region
 }
 
-/// Де інтерфейс є (малюється й ловить мишу): усюди, крім сайту `page`, а над ним — лише `keep` (панелі й меню).
-/// `None` — увесь.
-pub fn set_input_region(interface: &Webview, page: Option<Area>, keep: Vec<Area>) -> tauri::Result<()> {
+/// Де інтерфейс є (малюється й ловить мишу): усюди, крім видимих сайтів `pages` (одного чи двох у паралельному
+/// перегляді), а над ними — лише `keep` (панелі й меню). Без сайтів — увесь.
+pub fn set_input_region(interface: &Webview, pages: Vec<Area>, keep: Vec<Area>) -> tauri::Result<()> {
   interface.with_webview(move |platform| {
     let view: gtk::Widget = platform.inner().upcast();
     let allocation = view.allocation();
     let region = cairo::Region::create_rectangle(&cairo::RectangleInt::new(0, 0, allocation.width(), allocation.height()));
-    if let Some(page) = &page {
+    for page in &pages {
       let _ = region.subtract_rectangle(&rectangle(page));
+    }
+    if !pages.is_empty() {
       for area in &keep {
         let _ = region.union(&rounded(area));
       }
