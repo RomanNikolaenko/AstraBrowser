@@ -7,6 +7,7 @@
   const webview = window.chrome.webview;
   const post = webview.postMessage.bind(webview);
   const toJson = JSON.stringify;
+  const parse = JSON.parse;
   const every = window.setInterval.bind(window);
   const later = window.setTimeout.bind(window);
   const cancel = window.clearTimeout.bind(window);
@@ -127,18 +128,49 @@
     );
   }
 
+  // Запити плеєра YouTube: опис відео (get_watch, player) і саме відео. Свій список, бо той, що в сторінки, YouTube очищає.
+  // Статус 0 — запит скасовано або він не дійшов; розмір показує, чи не порожня відповідь.
+  const requests = [];
+  if (location.host === 'www.youtube.com') {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const name = /\/youtubei\/v1\/(get_watch|player)\b|\.googlevideo\.com\/(videoplayback)/.exec(entry.name);
+        if (name) {
+          requests.push([entry.startTime, `${name[1] ?? name[2]}:${entry.responseStatus}:${entry.encodedBodySize}б:${Math.round(entry.duration)}мс`]);
+          requests.splice(0, requests.length - 8);
+        }
+      }
+    }).observe({ type: 'resource', buffered: true });
+  }
+  const playerRequests = () =>
+    requests.map(([start, text]) => `${Math.round((now() - start) / 1000)} с тому ${text}`).join(' | ') || 'немає';
+
   // Видиме відео, що не вантажиться: останні запити сторінки й повідомлення плеєра — один раз, а тоді — коли ожило.
   const STUCK_MS = 6000;
   const CHECK_MS = 2000;
   let since = 0;
   let told = false;
   let failure = '';
-  every(() => {
+  const tellFailure = () => {
     const message = document.querySelector('.ytp-error')?.textContent?.replace(/\s+/g, ' ').trim().slice(0, 120) ?? '';
     if (message && message !== failure) {
       note(`плеєр показує помилку: ${message}`);
+      const player = document.getElementById('movie_player');
+      let code = '';
+      try {
+        code = toJson(parse(player.getDebugText(true)).debug_error).slice(0, 260);
+      } catch {
+        // Плеєр не YouTube або інший, ніж ми знаємо.
+      }
+      note(`стан відповіді: ${player?.getPlayerResponse?.()?.playabilityStatus?.status ?? 'немає'}, код: ${code || 'немає'}`);
+      note(`запити плеєра: ${playerRequests()}`);
     }
     failure = message;
+  };
+  // Сторінка, яку після помилки оновлює блокувальник (adblock-page.js), закривається раніше за наступну перевірку.
+  window.addEventListener('pagehide', tellFailure, true);
+  every(() => {
+    tellFailure();
     const video = document.visibilityState === 'visible' ? main() : null;
     if (!video || video.readyState >= 3 || video.ended) {
       if (told) {
@@ -164,16 +196,8 @@
       });
     note(`ВІДЕО НЕ ВАНТАЖИТЬСЯ ${page()} ${describe(video)}`);
     note(`останні запити: ${recent.join(' | ') || 'немає'}`);
-    // Саме відео YouTube: серед останніх запитів його часто вже немає. Відповідь 0 — запит скасовано або він не дійшов.
-    const media = resources('resource')
-      .filter((entry) => entry.name.includes('.googlevideo.com/videoplayback'))
-      .slice(-5)
-      .map(
-        (entry) =>
-          `${Math.round((now() - entry.startTime) / 1000)} с тому:${entry.responseStatus}:${entry.encodedBodySize}б:${Math.round(entry.duration)}мс`
-      );
     if (location.host === 'www.youtube.com') {
-      note(`запити відео: ${media.join(' | ') || 'немає'}`);
+      note(`запити плеєра: ${playerRequests()}`);
     }
   }, CHECK_MS);
 

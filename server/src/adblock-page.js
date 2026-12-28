@@ -22,8 +22,22 @@
     // Скриптлет, що впав, не заважає решті блокувальника.
   }
 
-  // YouTube, що помітив блокувальник, часом не віддає відео, на яке перейшли всередині сайту, а після оновлення сторінки
-  // віддає. Тож помилка плеєра на доступному відео, яке ще не грало, — привід оновити сторінку замість користувача.
+  // YouTube: відповідь без реклами — уже на перший запит відео. Коли у відповіді є реклама, замість відео приходить
+  // заглушка, і латка uBlock перезапускає плеєр, доки не попросить так само (`eAFgAQ`). Кожен перезапуск — секунди чорного
+  // екрана й ще один запит, а якщо він не вдасться — «Сталася помилка. Спробуйте пізніше». У Premium реклами немає.
+  if (host === 'www.youtube.com') {
+    JSON.stringify = new Proxy(JSON.stringify, {
+      apply(stringify, self, [value, ...rest]) {
+        const video = value?.playerRequest;
+        const premium = () => document.getElementById('masthead')?.getAttribute('logo-type')?.includes('PREMIUM');
+        const body = video?.videoId && !premium() ? { ...value, playerRequest: { ...video, params: 'eAFgAQ' } } : value;
+        return Reflect.apply(stringify, self, [body, ...rest]);
+      },
+    });
+  }
+
+  // Запобіжник: помилка плеєра (.ytp-error) на відео, до якого перейшли всередині сайту і яке ще не грало, — привід
+  // оновити сторінку замість користувача. На стан відповіді не зважаємо: після невдалого запиту його немає.
   // Лише раз: документ, відкритий уже на цьому відео (і після такого оновлення), не оновлюється.
   if (host === 'www.youtube.com') {
     const video = () => (location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null);
@@ -31,10 +45,10 @@
     setInterval(() => {
       const player = document.getElementById('movie_player');
       const current = video();
-      if (!current || current === tried || !navigator.onLine || !player?.querySelector('.ytp-error')?.textContent.trim()) {
+      if (!current || current === tried || !navigator.onLine || player?.getCurrentTime?.()) {
         return;
       }
-      if (player.getPlayerResponse?.()?.playabilityStatus?.status === 'OK' && !player.getCurrentTime?.()) {
+      if (player?.querySelector('.ytp-error')?.textContent.trim()) {
         tried = current;
         location.reload();
       }

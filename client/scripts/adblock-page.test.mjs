@@ -81,9 +81,15 @@ test('a second copy of the script in the same document does nothing, and the sit
   }
 });
 
-test('YouTube: a video opened from another page that ends in an error is reloaded once, a real error is left alone', () => {
+test('YouTube: a video opened from another page that ends in a player error is reloaded once', () => {
   // `start` — адреса, з якої відкрився документ; далі YouTube переходить на відео сам, без перезавантаження.
-  const reloads = ({ start, status = 'OK', played = 0, online = true, error = 'Сталася помилка' }) => {
+  const reloads = ({
+    start,
+    response = { playabilityStatus: { status: 'OK' } },
+    played = 0,
+    online = true,
+    error = 'Сталася помилка',
+  }) => {
     let reloaded = 0;
     const virtualConsole = new VirtualConsole();
     virtualConsole.on('jsdomError', (problem) => (reloaded += /navigation/i.test(problem.message) ? 1 : 0));
@@ -97,7 +103,7 @@ test('YouTube: a video opened from another page that ends in an error is reloade
     window.setInterval = (callback) => checks.push(callback);
     Object.defineProperty(window.navigator, 'onLine', { value: online });
     const player = window.document.getElementById('movie_player');
-    player.getPlayerResponse = () => ({ playabilityStatus: { status } });
+    player.getPlayerResponse = () => response;
     player.getCurrentTime = () => played;
     window.eval(`(${script})`)('www.youtube.com', [], [], () => undefined, 'mark');
     window.history.pushState(null, '', '/watch?v=new');
@@ -108,9 +114,36 @@ test('YouTube: a video opened from another page that ends in an error is reloade
   };
   assert.equal(reloads({ start: '/' }), 1);
   assert.equal(reloads({ start: '/watch?v=old' }), 1);
+  // Запит плеєра не вдався: відповіді, а отже і стану, немає взагалі.
+  assert.equal(reloads({ start: '/@channel', response: {} }), 1);
+  assert.equal(reloads({ start: '/@channel', response: null }), 1);
   assert.equal(reloads({ start: '/watch?v=new' }), 0, 'the page was already loaded for this video: no endless reloads');
-  assert.equal(reloads({ start: '/', status: 'UNPLAYABLE' }), 0, 'a removed or private video');
   assert.equal(reloads({ start: '/', played: 12 }), 0, 'it was playing: the position would be lost');
   assert.equal(reloads({ start: '/', online: false }), 0);
+  // Видалене чи приватне відео YouTube показує іншим екраном, без .ytp-error.
   assert.equal(reloads({ start: '/', error: '' }), 0);
+});
+
+test('YouTube: the first request for a video already asks for an answer without ads', () => {
+  // `logo-type` має кожен: у звичайних користувачів — YOUTUBE_LOGO.
+  const sent = (host, body, logo = ' logo-type="YOUTUBE_LOGO"') => {
+    const { window } = new JSDOM(`<div id="masthead"${logo}></div>`, { url: `https://${host}/`, runScripts: 'outside-only' });
+    window.CSSStyleSheet.prototype.replaceSync ??= () => undefined;
+    window.setInterval = () => 0;
+    window.eval(`(${script})`)(host, [], [], () => undefined, 'mark');
+    window.body = body;
+    return JSON.parse(window.eval('JSON.stringify(body)'));
+  };
+  const body = {
+    context: { client: {} },
+    playerRequest: { videoId: 'abc', racyCheckOk: true },
+    watchNextRequest: { videoId: 'abc' },
+  };
+  const before = structuredClone(body);
+  assert.deepEqual(sent('www.youtube.com', body), { ...before, playerRequest: { ...before.playerRequest, params: 'eAFgAQ' } });
+  assert.equal(sent('www.youtube.com', body, '').playerRequest.params, 'eAFgAQ', 'the header is not there yet');
+  assert.deepEqual(body, before, "the site's own object stays as it was");
+  assert.deepEqual(sent('www.youtube.com', { videoId: 'abc' }), { videoId: 'abc' }, 'other requests');
+  assert.deepEqual(sent('www.youtube.com', body, ' logo-type="YOUTUBE_PREMIUM_LOGO"'), before, 'Premium has no ads');
+  assert.deepEqual(sent('example.org', body), before);
 });

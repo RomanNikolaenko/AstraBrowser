@@ -223,7 +223,7 @@ impl AdBlock {
       json(host),
       json(&selectors),
       json(&procedural),
-      resources.injected_script,
+      working_step_first(&resources.injected_script),
       json(PAGE_MARK.as_str()),
     ))
   }
@@ -261,6 +261,13 @@ impl AdBlock {
     }
     self.set_engine(engine);
   }
+}
+
+/// Латка uBlock для YouTube перезапускає відео, замість якого прийшла заглушка, трьома способами по черзі. Перші два
+/// тепер марні: на `channel` YouTube відповідає «контент недоступний», на `oaeb` — знову рекламою. Тож починаємо з
+/// `eafg`, а решта лишається про запас. Коли uBlock змінить латку, заміна просто нічого не знайде.
+fn working_step_first(script: &str) -> String {
+  script.replace(r#"[\"channel\",\"oaeb\",\"eafg\"]"#, r#"[\"eafg\",\"oaeb\",\"channel\"]"#)
 }
 
 /// Запит для рушія. Сторінка без хоста (about:blank, data:…) — невідоме джерело: запит з неї вважається стороннім, а не
@@ -798,6 +805,14 @@ mod tests {
   }
 
   #[test]
+  fn youtube_patch_starts_with_the_step_that_works() {
+    let patch = r#"replaceNodeText("script", "t=location.href?[\"channel\",\"eafg\"]:[\"channel\",\"oaeb\",\"eafg\"];let r=!1")"#;
+    let ours = r#"replaceNodeText("script", "t=location.href?[\"channel\",\"eafg\"]:[\"eafg\",\"oaeb\",\"channel\"];let r=!1")"#;
+    assert_eq!(working_step_first(patch), ours);
+    assert_eq!(working_step_first("setConstant(\"ads\", \"false\")"), "setConstant(\"ads\", \"false\")");
+  }
+
+  #[test]
   fn disabled_site_covers_its_subdomains_only() {
     let sites = BTreeSet::from(["example.com".to_string()]);
     assert!(is_disabled(&sites, "example.com"));
@@ -920,6 +935,7 @@ async function trustedSetCookie(name = '') {
 
     let script = adblock.page_script("https://www.youtube.com/watch?v=dQw4w9WgXcQ").expect("youtube script");
     eprintln!("youtube script: {} bytes", script.len());
+    assert!(script.contains(r#"[\"eafg\",\"oaeb\",\"channel\"]"#), "uBlock changed its YouTube patch: see working_step_first");
     assert!(script.contains("function jsonPrune"));
     let _ = fs::write(std::env::temp_dir().join("astra-youtube-script.js"), &script);
   }
