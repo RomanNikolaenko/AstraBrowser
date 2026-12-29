@@ -260,8 +260,8 @@ export const commands = {
 	/** Дозвіл сайту на автовідтворення, збережений у профілі WebView2. */
 	pageAutoplay: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<Autoplay>("page_autoplay", { label }, options),
 	pageSetAutoplay: (label: string, autoplay: Autoplay, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_autoplay", { label, autoplay }, options),
-	/** Присипляє приховану фонову вкладку (page_events.rs, gtk_page.rs); `true` — заснула. */
-	pageSuspend: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_suspend", { label }, options),
+	/** Прихованій фоновій вкладці пора спати (sleep.rs); чи заснула вона, каже подія page://sleep. */
+	pageSuspend: (label: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_suspend", { label }, options),
 	/** Вкладка пішла у фон (менше пам'яті) чи стала активною. */
 	pageSetBackground: (label: string, background: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_set_background", { label, background }, options),
 	/** Відповідь користувача на запит дозволу сайту. */

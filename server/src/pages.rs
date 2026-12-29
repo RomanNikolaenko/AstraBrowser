@@ -283,6 +283,7 @@ pub fn close_orphans(webview: &Webview, payload: &PageLoadPayload<'_>) {
   // Не всередині події WebView2 іншого webview — закриття піде через цикл подій.
   tauri::async_runtime::spawn(async move {
     for orphan in window.webviews().into_iter().filter(|webview| webview.label().starts_with(PAGE_PREFIX)) {
+      crate::sleep::forget(orphan.label());
       let _ = orphan.close();
     }
   });
@@ -719,6 +720,9 @@ pub async fn page_open(
       };
       let event = NavigationEvent { label: label.clone(), url, can_go_back, can_go_forward };
       let _ = app.emit_to(&ui, "page://navigation", event);
+      if let Some(page) = app.get_webview(&label) {
+        crate::sleep::used(&page);
+      }
     }
   })
   .map_err(|error| error.to_string())?;
@@ -915,7 +919,9 @@ pub fn page_set_visible(window: Window, label: String, visible: bool) -> Result<
       let _ = webview2::raise_under(&webview, &interface);
     }
   }
-  webview.show().map_err(|error| error.to_string())
+  webview.show().map_err(|error| error.to_string())?;
+  crate::sleep::used(&webview);
+  Ok(())
 }
 
 /// Де інтерфейс вікна ловить мишу (webview2::set_input_region): поза видимими сторінками `pages`, а над ними — лише
@@ -968,6 +974,7 @@ pub fn page_close(window: Window, scripts: State<'_, audio::RulesScripts>, label
   window.state::<crate::tracking::PageScripts>().0.lock().map_err(|error| error.to_string())?.remove(&label);
   USER_PAGES.lock().map_err(|error| error.to_string())?.retain(|(page, _)| *page != label);
   crate::page_translate::forget(&label);
+  crate::sleep::forget(&label);
   let Some(webview) = window.get_webview(&label) else {
     return Ok(());
   };
@@ -1006,7 +1013,7 @@ pub async fn page_find(window: Window, label: String, query: String, backwards: 
 }
 
 /// Чекає відповіді з головного потоку чи колбека WebView2, не блокуючи async runtime.
-async fn receive<T: Send + 'static>(receiver: mpsc::Receiver<T>) -> Result<T, String> {
+pub(crate) async fn receive<T: Send + 'static>(receiver: mpsc::Receiver<T>) -> Result<T, String> {
   tauri::async_runtime::spawn_blocking(move || receiver.recv_timeout(Duration::from_secs(2)))
     .await
     .map_err(|error| error.to_string())?
@@ -1121,13 +1128,10 @@ pub async fn page_autoplay(window: Window, label: String) -> Result<Autoplay, St
   }
 }
 
-/// Присипляє приховану фонову вкладку (page_events.rs, gtk_page.rs); `true` — заснула.
+/// Прихованій фоновій вкладці пора спати (sleep.rs); чи заснула вона, каже подія page://sleep.
 #[tauri::command]
-pub async fn page_suspend(window: Window, label: String) -> Result<bool, String> {
-  let webview = page(&window, &label)?;
-  let (reply, receiver) = mpsc::channel();
-  events::suspend(&webview, reply).map_err(|error| error.to_string())?;
-  receive(receiver).await?
+pub async fn page_suspend(window: Window, label: String) -> Result<(), String> {
+  crate::sleep::request(page(&window, &label)?).await
 }
 
 /// Вкладка пішла у фон (менше пам'яті) чи стала активною.

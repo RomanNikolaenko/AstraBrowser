@@ -61,6 +61,7 @@ mod passwords;
 mod profiles;
 mod screenshots;
 mod secure;
+mod sleep;
 mod suggest;
 mod sync;
 mod tracking;

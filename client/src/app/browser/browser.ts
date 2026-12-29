@@ -68,6 +68,7 @@ import {
   PageTrackersEvent,
   PageAudioEvent,
   PageMediaEvent,
+  PageSleepEvent,
   PageBounds,
   PageDownloadEvent,
   PageDownloadPromptEvent,
@@ -818,6 +819,7 @@ export class Browser {
         this.pageViews.on('page://title', (event) => this.onPageTitle(event)),
         this.pageViews.on('page://audio', (event) => this.onPageAudio(event)),
         this.pageViews.on('page://media', (event) => this.onPageMedia(event)),
+        this.pageViews.on('page://sleep', (event) => this.onPageSleep(event)),
         this.pageViews.on('page://fullscreen', (event) => this.queueFullscreen(() => this.onPageFullscreen(event))),
         this.pageViews.on('page://favicon', (event) => this.onPageFavicon(event)),
         this.pageViews.on('page://new-tab', (event) => this.onPageNewTab(event)),
@@ -2492,9 +2494,9 @@ export class Browser {
 
   /**
    * Фонові вкладки, яких не відкривали LOW_MEMORY_AFTER_MS, переводить у режим малої пам'яті; яких не відкривали довше,
-   * ніж вибрано в налаштуваннях, — присипляє, а ті, що проспали понад UNLOAD_AFTER_MS, вивантажує зовсім. Не чіпає
-   * тих, що грають відео чи аудіо зі звуком (і стільки ж після того, як звук затих, — onPageAudio), вантажаться, впали
-   * чи ще не завантажені. Вкладка з вимкненим звуком засинає, хоч би що на ній грало.
+   * ніж вибрано в налаштуваннях, — просить приспати (onPageSleep), а ті, що проспали понад UNLOAD_AFTER_MS, вивантажує
+   * зовсім. Не чіпає тих, що грають відео чи аудіо зі звуком (і стільки ж після того, як звук затих, — onPageAudio),
+   * вантажаться, впали чи ще не завантажені. Вкладка з вимкненим звуком засинає, хоч би що на ній грало.
    */
   protected sleepInactiveTabs(now = Date.now()): void {
     const minutes = this.settings.sleepTabsAfter();
@@ -2529,14 +2531,15 @@ export class Browser {
       if (now - seen < minutes * 60_000) {
         continue;
       }
-      this.pageViews
-        .suspend(site.label)
-        .then((asleep) => {
-          if (asleep) {
-            this.updateSite(tab.id, (current) => (current.label === site.label ? { ...current, sleeping: true } : current));
-          }
-        })
-        .catch(() => undefined);
+      this.ignore(this.pageViews.suspend(site.label));
+    }
+  }
+
+  /** Вкладки одного сайту засинають і прокидаються разом — з усіх вікон (server/src/sleep.rs). */
+  private onPageSleep({ label, sleeping }: PageSleepEvent): void {
+    const tab = this.tabByLabel(label);
+    if (tab) {
+      this.updateSite(tab.id, (site) => ({ ...site, sleeping }));
     }
   }
 

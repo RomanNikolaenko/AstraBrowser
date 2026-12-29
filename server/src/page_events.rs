@@ -137,6 +137,15 @@ pub fn suspend(webview: &Webview, reply: Reply<bool>) -> tauri::Result<()> {
   })
 }
 
+/// Будить сплячу сторінку, хоч вона й далі прихована.
+pub fn resume(webview: &Webview) -> tauri::Result<()> {
+  webview.with_webview(move |platform| {
+    if let Err(error) = core(&platform).and_then(|core| unsafe { core.cast::<ICoreWebView2_3>()?.Resume() }) {
+      log::warn!("page: не вдалося розбудити сторінку: {error}");
+    }
+  })
+}
+
 // --- Дозволи ---
 
 impl PermissionState {

@@ -116,6 +116,12 @@ export interface PageAudioEvent {
   readonly muted: boolean;
 }
 
+/** Фонова вкладка заснула чи прокинулася (server/src/sleep.rs). */
+export interface PageSleepEvent {
+  readonly label: string;
+  readonly sleeping: boolean;
+}
+
 /** Відео чи аудіо на сторінці почало чи перестало грати зі звуком (server/src/media-page.js). */
 export interface PageMediaEvent {
   readonly label: string;
@@ -253,6 +259,7 @@ interface PageEvents {
   'page://navigating': PageNavigatingEvent;
   'page://audio': PageAudioEvent;
   'page://media': PageMediaEvent;
+  'page://sleep': PageSleepEvent;
   'page://fullscreen': PageFullscreenEvent;
   'page://title': PageTitleEvent;
   'page://favicon': PageFaviconEvent;
@@ -448,9 +455,9 @@ export class PageViews {
     return commands.searchSuggestions(engine, query);
   }
 
-  /** Присипляє приховану фонову вкладку; `true` — заснула. */
-  suspend(label: string): Promise<boolean> {
-    return commands.pageSuspend(label);
+  /** Прихованій фоновій вкладці пора спати; засне вона разом із рештою вкладок свого сайту (page://sleep). */
+  async suspend(label: string): Promise<void> {
+    await commands.pageSuspend(label);
   }
 
   /** Вкладка у фоні — WebView2 тримає її в меншій пам'яті. */

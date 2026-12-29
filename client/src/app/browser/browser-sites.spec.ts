@@ -55,8 +55,10 @@ class FakePageViews {
   }
   asleep = true;
   suspend(label: string) {
-    this.calls.push(['suspend', label]);
-    return Promise.resolve(this.asleep);
+    if (this.asleep) {
+      this.emit('page://sleep', { label, sleeping: true });
+    }
+    return this.record('suspend', label);
   }
   answerPermission(id: number, state: string, remember: boolean) {
     return this.record('permission-answer', id, state, remember);
@@ -844,6 +846,35 @@ describe('Browser with sites', () => {
     await stable();
     expect(element.querySelector('.tab__select--sleeping')).toBeNull();
     expect(pages.called('set-background').at(-1)).toEqual([label(1), false]);
+  });
+
+  it('should wake a tab up together with another tab of its site and put it to sleep again later', async () => {
+    await typeInOmnibox('example.com');
+    await load(1, 'https://example.com/');
+    button('Нова вкладка').click();
+    await stable();
+    await typeInOmnibox('github.com');
+    const browser = fixture.debugElement.query(By.directive(Browser)).componentInstance as unknown as {
+      sleepInactiveTabs(now: number): void;
+    };
+    // Іншій вкладці того самого сайту спати ще рано — ця теж не засинає (server/src/sleep.rs) і проситься знову.
+    pages.asleep = false;
+    browser.sleepInactiveTabs(Date.now() + 31 * 60_000);
+    await stable();
+    expect(element.querySelector('.tab__select--sleeping')).toBeNull();
+    pages.asleep = true;
+    browser.sleepInactiveTabs(Date.now() + 32 * 60_000);
+    await stable();
+    expect(element.querySelector('.tab__select--sleeping')).not.toBeNull();
+
+    // Той самий сайт відкрили в іншій вкладці чи вікні.
+    pages.emit('page://sleep', { label: label(1), sleeping: false });
+    await stable();
+    expect(element.querySelector('.tab__select--sleeping')).toBeNull();
+    browser.sleepInactiveTabs(Date.now() + 33 * 60_000);
+    await stable();
+    expect(element.querySelector('.tab__select--sleeping')).not.toBeNull();
+    expect(pages.called('suspend')).toEqual([[label(1)], [label(1)], [label(1)]]);
   });
 
   it('should not put a background tab to sleep at a quiet moment of its video, only once it has been silent a while', async () => {
