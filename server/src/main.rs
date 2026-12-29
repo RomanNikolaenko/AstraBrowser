@@ -79,9 +79,13 @@ mod window_size;
 /// завантажень (вимикається в налаштуваннях, page_events::set_smart_screen). Змінна WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 /// цього не змінила б: WebView2 об'єднує її --disable-features з параметрами wry.
 ///
+/// PMLoadingPageVoterV2 (у Chrome увімкнено, у WebView2 — ні): вкладка, відкрита у фоні, вантажиться зі звичайним
+/// пріоритетом. Інакше її процес має найнижчий, і поки комп'ютер зайнятий іншою програмою, вона не вантажиться взагалі —
+/// значок завантаження крутиться, доки її не відкрити.
+///
 /// Вебв'ю з одною текою даних мусять мати однакові параметри, тож ті самі — у tauri.conf.json (головне вікно) і в
 /// client/src/app/shared/browser-windows/browser-windows.ts (нові вікна); тест нижче звіряє конфіг.
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI --enable-features=PMLoadingPageVoterV2";
 
 fn main() {
   // Linux: GTK через X11 (у сеансі Wayland — XWayland), якщо людина не вибрала іншого: форма вікон, якою інтерфейс

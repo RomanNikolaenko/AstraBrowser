@@ -12,7 +12,7 @@ const PRIVATE_PREFIX = 'private-';
 const GUEST_PREFIX = 'guest-';
 
 /** Параметри WebView2 — ті самі, що `BROWSER_ARGS` у server/src/main.rs. */
-const BROWSER_ARGS = '--disable-features=msWebOOUI,msPdfOOUI';
+const BROWSER_ARGS = '--disable-features=msWebOOUI,msPdfOOUI --enable-features=PMLoadingPageVoterV2';
 
 /** Параметри нового вікна. `additionalBrowserArgs` Tauri приймає (WindowConfig), хоч у типах JS його й немає. */
 type WindowOptions = NonNullable<ConstructorParameters<typeof WebviewWindow>[1]> & { readonly additionalBrowserArgs: string };
