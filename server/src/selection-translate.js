@@ -1,6 +1,6 @@
 (token, interfaceLanguage) => {
-  // Переклад виділеного тексту: праворуч над виділенням з'являється значок, а натиснули його — віконце з двома
-  // мовами (оригінал — типово «визначити», переклад — типово мова інтерфейсу) і перекладом, який робить браузер
+  // Переклад виділеного тексту: біля літери, на якій закінчили виділяти, з'являється значок, а натиснули його — віконце
+  // з двома мовами (оригінал — типово «визначити», переклад — типово мова інтерфейсу) і перекладом, який робить браузер
   // (server/src/translate.rs). Змінили мову — текст перекладається наново. Значок і віконце — у закритому shadow DOM:
   // стилі сайту їх не чіпають, а скрипти сайту не бачать. Розмітка — лише через createElement: рядки HTML на сайтах
   // із Trusted Types (YouTube, Gmail) заборонені.
@@ -149,9 +149,11 @@
   let close = null;
   /** Невидимий рядок, яким міряється назва вибраної мови: список стає саме такої ширини. */
   let measure = null;
-  /** Виділений текст і де він на екрані — для значка й віконця. */
+  /** Виділений текст, де він на екрані, рядок, на якому закінчили, і чи виділяли знизу вгору — для значка й віконця. */
   let selected = '';
   let bounds = null;
+  let line = null;
+  let upwards = false;
   /** Номер останнього запиту перекладу: відповіді на попередні ігноруються. */
   let request = 0;
   let translation = '';
@@ -282,7 +284,37 @@
   const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
   const inside = (event) => !!host && event.composedPath().includes(host);
 
-  /** Виділений текст поза полями вводу і його межі; немає — null. */
+  /**
+   * Рядок (його виділена частина), на якому закінчили виділяти. Не край самого виділення: потрійний клік закінчує його
+   * вже на початку наступного абзацу, а пробілів у кінці рядка не видно.
+   */
+  const lastLine = (range, backward) => {
+    const root = range.commonAncestorContainer;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const next = () => (backward ? walker.nextNode() : walker.previousNode());
+    const first = root.nodeType === Node.TEXT_NODE ? root : backward ? walker.nextNode() : walker.lastChild();
+    for (let node = first; node; node = next()) {
+      if (!range.intersectsNode(node)) {
+        continue;
+      }
+      const from = node === range.startContainer ? range.startOffset : 0;
+      const text = node.data.slice(from, node === range.endContainer ? range.endOffset : node.length);
+      if (!text.trim()) {
+        continue;
+      }
+      // Рядки самого тексту, а не одна літера: емодзі складається з кількох символів, і окремо вони розміру не мають.
+      const visible = document.createRange();
+      visible.setStart(node, from + text.length - text.trimStart().length);
+      visible.setEnd(node, from + text.trimEnd().length);
+      const lines = [...visible.getClientRects()].filter(({ width, height }) => width && height);
+      if (lines.length) {
+        return lines.at(backward ? 0 : -1);
+      }
+    }
+    return null;
+  };
+
+  /** Виділений текст поза полями вводу, його межі й де закінчили виділяти; немає — null. */
   const selection = () => {
     const current = document.getSelection();
     if (!current || current.isCollapsed || !current.rangeCount) {
@@ -293,11 +325,24 @@
       return null;
     }
     const text = current.toString().trim();
-    const rect = current.getRangeAt(0).getBoundingClientRect();
-    return text && (rect.width || rect.height) ? { text, rect } : null;
+    const range = current.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    const backward = current.focusNode === range.startContainer && current.focusOffset === range.startOffset;
+    return text && (rect.width || rect.height) ? { text, range, rect, backward } : null;
   };
 
-  /** Значок — праворуч над виділенням (немає місця вгорі — під ним). */
+  /** Де вгорі чи внизу стати елементу: виділяли вгору — над `area`, униз — під нею; немає місця — з іншого боку. */
+  const beside = (area, height) => {
+    const above = area.top - GAP - height;
+    const below = area.bottom + GAP;
+    const fits = upwards ? above >= GAP : below + height <= window.innerHeight - GAP;
+    return clamp(upwards === fits ? above : below, GAP, window.innerHeight - height - GAP);
+  };
+
+  /** Де на цьому рядку остання виділена літера. */
+  const edge = () => (upwards ? line.left : line.right);
+
+  /** Значок — біля останньої виділеної літери: виділяли вниз — під нею, угору — над нею. */
   const showIcon = () => {
     const current = selection();
     if (!current) {
@@ -309,10 +354,11 @@
     build();
     selected = current.text;
     bounds = current.rect;
+    upwards = current.backward;
+    line = lastLine(current.range, upwards) || bounds;
     card.hidden = true;
-    const above = bounds.top - ICON - GAP;
-    icon.style.top = `${above >= GAP ? above : bounds.bottom + GAP}px`;
-    icon.style.left = `${clamp(bounds.right - ICON, GAP, window.innerWidth - ICON - GAP)}px`;
+    icon.style.top = `${beside(line, ICON)}px`;
+    icon.style.left = `${clamp(edge() - ICON / 2, GAP, window.innerWidth - ICON - GAP)}px`;
     icon.hidden = false;
   };
 
@@ -326,14 +372,11 @@
     }
   }
 
-  /** Віконце — під виділенням, а якщо внизу тісно — над ним. */
+  /** Віконце — там, де був значок, але не на самому виділенні: під ним або, якщо виділяли вгору, над ним. */
   const placeCard = () => {
     const width = Math.min(CARD, window.innerWidth - GAP * 2);
-    card.style.left = `${clamp(bounds.right - width, GAP, window.innerWidth - width - GAP)}px`;
-    const height = card.offsetHeight;
-    const below = bounds.bottom + GAP;
-    const top = below + height <= window.innerHeight - GAP ? below : bounds.top - GAP - height;
-    card.style.top = `${clamp(top, GAP, window.innerHeight - height - GAP)}px`;
+    card.style.left = `${clamp(edge() - width / 2, GAP, window.innerWidth - width - GAP)}px`;
+    card.style.top = `${beside(bounds, card.offsetHeight)}px`;
   };
 
   /** Список — завширшки з назву вибраної мови (і стрілку); тісно — назва скорочується «…». */

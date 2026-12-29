@@ -22,16 +22,31 @@
     // Скриптлет, що впав, не заважає решті блокувальника.
   }
 
+  // YouTube: відео, відкрите на сторінці.
+  const video = () => (location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null);
+
   // YouTube: відповідь без реклами — уже на перший запит відео. Коли у відповіді є реклама, замість відео приходить
   // заглушка, і латка uBlock перезапускає плеєр, доки не попросить так само (`eAFgAQ`). Кожен перезапуск — секунди чорного
   // екрана й ще один запит, а якщо він не вдасться — «Сталася помилка. Спробуйте пізніше». У Premium реклами немає.
   if (host === 'www.youtube.com') {
     JSON.stringify = new Proxy(JSON.stringify, {
       apply(stringify, self, [value, ...rest]) {
-        const video = value?.playerRequest;
+        const request = value?.playerRequest;
         const premium = () => document.getElementById('masthead')?.getAttribute('logo-type')?.includes('PREMIUM');
-        const body = video?.videoId && !premium() ? { ...value, playerRequest: { ...video, params: 'eAFgAQ' } } : value;
+        const body = request?.videoId && !premium() ? { ...value, playerRequest: { ...request, params: 'eAFgAQ' } } : value;
         return Reflect.apply(stringify, self, [body, ...rest]);
+      },
+    });
+    // На такий запит YouTube відповідає ще й вказівкою почати без звуку (`muteOnStart`): так він грає прев'ю у стрічці.
+    // Плеєр слухається, і без звуку лишаються вже всі відео вкладки. Прибираємо її для відео, яке відкрив користувач:
+    // перехід приносить плеєр частиною відповіді, повторний запит латки uBlock — окремо. Прев'ю лишаються беззвучними.
+    JSON.parse = new Proxy(JSON.parse, {
+      apply(parse, self, args) {
+        const value = Reflect.apply(parse, self, args);
+        const id = value?.videoDetails?.videoId;
+        const player = value?.playerResponse ?? (id && id === video() ? value : null);
+        delete player?.playerConfig?.audioConfig?.muteOnStart;
+        return value;
       },
     });
   }
@@ -40,7 +55,6 @@
   // оновити сторінку замість користувача. На стан відповіді не зважаємо: після невдалого запиту його немає.
   // Лише раз: документ, відкритий уже на цьому відео (і після такого оновлення), не оновлюється.
   if (host === 'www.youtube.com') {
-    const video = () => (location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null);
     let tried = video();
     setInterval(() => {
       const player = document.getElementById('movie_player');

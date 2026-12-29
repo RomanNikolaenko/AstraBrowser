@@ -147,3 +147,29 @@ test('YouTube: the first request for a video already asks for an answer without 
   assert.deepEqual(sent('www.youtube.com', body, ' logo-type="YOUTUBE_PREMIUM_LOGO"'), before, 'Premium has no ads');
   assert.deepEqual(sent('example.org', body), before);
 });
+
+test('YouTube: a video opened by the user starts with sound, a preview in the feed stays silent', () => {
+  // Відповідь без реклами приходить із вказівкою почати без звуку (muteOnStart).
+  const player = (videoId) => ({
+    videoDetails: { videoId },
+    playerConfig: { audioConfig: { loudnessDb: -1, muteOnStart: true } },
+  });
+  const received = (host, address, answer) => {
+    const { window } = new JSDOM('', { url: `https://${host}${address}`, runScripts: 'outside-only' });
+    window.setInterval = () => 0;
+    window.eval(`(${script})`)(host, [], [], () => undefined, 'mark');
+    window.answer = JSON.stringify(answer);
+    return JSON.parse(JSON.stringify(window.eval('JSON.parse(answer)')));
+  };
+  const loud = { ...player('new'), playerConfig: { audioConfig: { loudnessDb: -1 } } };
+  // Перехід на відео: плеєр — лише частина відповіді. Адреса на цей час може бути ще попередня.
+  assert.deepEqual(received('www.youtube.com', '/', { playerResponse: player('new') }), { playerResponse: loud });
+  // Повторний запит латки uBlock: уся відповідь — про відео, відкрите на сторінці.
+  assert.deepEqual(received('www.youtube.com', '/watch?v=new', player('new')), loud);
+  assert.deepEqual(received('www.youtube.com', '/watch?v=old', player('new')), player('new'), 'a preview next to a video');
+  assert.deepEqual(received('www.youtube.com', '/', player('new')), player('new'), 'a preview in the feed');
+  assert.deepEqual(received('example.org', '/', { playerResponse: player('new') }), { playerResponse: player('new') });
+  for (const other of [null, 0, 'text', [], {}, { playerResponse: null }, { playerResponse: { playerConfig: {} } }]) {
+    assert.deepEqual(received('www.youtube.com', '/watch', other), other);
+  }
+});
